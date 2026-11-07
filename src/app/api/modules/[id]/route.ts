@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseServerClient, getAuthUserId } from "@/lib/supabase/server";
+import { getAppApiUserContext } from "@/lib/auth/api-user";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Internal server error";
 }
 
 /**
@@ -13,22 +17,23 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params;
     const authHeader = req.headers.get("authorization");
-    const userId = await getAuthUserId(authHeader);
-
-    const supabase = getSupabaseServerClient(authHeader);
+    const context = await getAppApiUserContext(authHeader);
+    if (!context) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized. Harap login terlebih dahulu." },
+        { status: 401 }
+      );
+    }
+    const { userId, supabase } = context;
 
     // Ambil data modul
-    let query = supabase
+    const { data: moduleData, error: moduleError } = await supabase
       .from("modules")
       .select("*, learning_models(id, nama, singkatan, kode)")
       .eq("id", id)
-      .is("deleted_at", null);
-
-    if (userId) {
-      query = query.eq("user_id", userId);
-    }
-
-    const { data: moduleData, error: moduleError } = await query.single();
+      .eq("user_id", userId)
+      .is("deleted_at", null)
+      .single();
 
     if (moduleError || !moduleData) {
       return NextResponse.json(
@@ -51,10 +56,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         sections: sections || [],
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("[GET /api/modules/[id]] Error:", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Internal server error" },
+      { success: false, error: errorMessage(error) },
       { status: 500 }
     );
   }
@@ -68,9 +73,9 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params;
     const authHeader = req.headers.get("authorization");
-    const userId = await getAuthUserId(authHeader);
+    const context = await getAppApiUserContext(authHeader);
 
-    if (!userId) {
+    if (!context) {
       return NextResponse.json(
         { success: false, error: "Unauthorized. Harap login terlebih dahulu." },
         { status: 401 }
@@ -80,9 +85,9 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     const body = await req.json();
     const { status, structuredData, htmlContent } = body;
 
-    const supabase = getSupabaseServerClient(authHeader);
+    const { userId, supabase } = context;
 
-    const updatePayload: Record<string, any> = {
+    const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
 
@@ -119,10 +124,10 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
       data: updated,
       message: "Modul ajar berhasil diperbarui.",
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("[PUT /api/modules/[id]] Error:", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Internal server error" },
+      { success: false, error: errorMessage(error) },
       { status: 500 }
     );
   }
@@ -136,16 +141,16 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params;
     const authHeader = req.headers.get("authorization");
-    const userId = await getAuthUserId(authHeader);
+    const context = await getAppApiUserContext(authHeader);
 
-    if (!userId) {
+    if (!context) {
       return NextResponse.json(
         { success: false, error: "Unauthorized. Harap login terlebih dahulu." },
         { status: 401 }
       );
     }
 
-    const supabase = getSupabaseServerClient(authHeader);
+    const { userId, supabase } = context;
 
     const { error } = await supabase
       .from("modules")
@@ -164,10 +169,10 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       success: true,
       message: "Modul ajar berhasil dihapus.",
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("[DELETE /api/modules/[id]] Error:", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Internal server error" },
+      { success: false, error: errorMessage(error) },
       { status: 500 }
     );
   }

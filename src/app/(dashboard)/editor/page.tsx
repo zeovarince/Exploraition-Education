@@ -6,6 +6,13 @@ import OfficialTablePreview from "@/components/modul/OfficialTablePreview";
 import { Download, FileText, Printer, CheckCircle2, ArrowLeft, Sparkles, LayoutList, PenSquare, Cloud, Save, Loader2 } from "lucide-react";
 import Link from "next/link";
 import type { StructuredModulAjarData } from "@/types/modul";
+import type { ModuleRecord } from "@/types/lkpd";
+import {
+  loadModuleRecords,
+  mergeModuleRecords,
+  migrateHistoryV2,
+  moduleRecordFromCloud,
+} from "@/lib/storage/history";
 
 const DEFAULT_FALLBACK_DATA: StructuredModulAjarData = {
   informasiUmum: {
@@ -159,7 +166,9 @@ const DEFAULT_FALLBACK_DATA: StructuredModulAjarData = {
 
 export default function EditorPage() {
   // State for list of module history entries
-  const [moduleHistory, setModuleHistory] = useState<StructuredModulAjarData[]>([]);
+  const [moduleHistory, setModuleHistory] = useState<
+    ModuleRecord<StructuredModulAjarData>[]
+  >([]);
   // Selected module from history
   const [selectedFromHistory, setSelectedFromHistory] = useState<boolean>(false);
   // Existing states retain their order
@@ -175,6 +184,7 @@ export default function EditorPage() {
   // Ambil data dari localStorage jika ada hasil dari form /create
   useEffect(() => {
     try {
+      migrateHistoryV2();
       const savedHtml = localStorage.getItem("modulin_active_html");
       const savedStructured = localStorage.getItem("modulin_active_structured");
       const savedTitle = localStorage.getItem("modulin_active_title");
@@ -198,37 +208,21 @@ export default function EditorPage() {
       }
 
       // Load module history dari localStorage
-      const savedHistory = localStorage.getItem("modulin_history");
-      let localHistoryList: StructuredModulAjarData[] = [];
-      if (savedHistory) {
-        try {
-          localHistoryList = JSON.parse(savedHistory);
-          setModuleHistory(localHistoryList);
-        } catch {
-          console.warn("Failed to parse module history");
-        }
-      }
+      const localHistoryList = loadModuleRecords();
+      setModuleHistory(localHistoryList);
 
       // Sinkronisasi dengan riwayat cloud dari API
       fetch("/api/modules")
         .then((res) => res.json())
         .then((data) => {
           if (data?.success && Array.isArray(data?.data) && data.data.length > 0) {
-            const cloudModules: StructuredModulAjarData[] = data.data
-              .map((m: any) => m.structured_data)
-              .filter(Boolean);
-            
-            // Gabungkan unik berdasarkan mata pelajaran & kelas
-            const combined = [...localHistoryList];
-            for (const cm of cloudModules) {
-              const exists = combined.some(
-                (lh) =>
-                  lh?.informasiUmum?.mataPelajaran === cm?.informasiUmum?.mataPelajaran &&
-                  lh?.informasiUmum?.kelas === cm?.informasiUmum?.kelas
+            const cloudModules = (data.data as unknown[])
+              .map(moduleRecordFromCloud)
+              .filter(
+                (record): record is ModuleRecord<StructuredModulAjarData> =>
+                  record !== null,
               );
-              if (!exists) combined.push(cm);
-            }
-            setModuleHistory(combined);
+            setModuleHistory(mergeModuleRecords(localHistoryList, cloudModules));
           }
         })
         .catch(() => {});
@@ -354,16 +348,16 @@ export default function EditorPage() {
           
           {moduleHistory.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {moduleHistory.map((mod, idx) => (
-                <div key={idx} className="bg-surface-dark-elevated p-5 rounded-lg border border-surface-dark-soft cursor-pointer hover:border-primary transition-all shadow-sm group" onClick={() => {
-                  setStructuredData(mod);
-                  setContentHtml(mod?.informasiUmum?.namaPenyusun || "");
+              {moduleHistory.map((record) => (
+                <div key={record.id} className="bg-surface-dark-elevated p-5 rounded-lg border border-surface-dark-soft cursor-pointer hover:border-primary transition-all shadow-sm group" onClick={() => {
+                  setStructuredData(record.data);
+                  setContentHtml(record.data?.informasiUmum?.namaPenyusun || "");
                   setSelectedFromHistory(true);
                   setActiveTab("preview");
                 }}>
-                  <div className="text-[12px] text-primary font-medium mb-1">{mod?.informasiUmum?.kelas ? `Kelas ${mod.informasiUmum.kelas}` : "Semua Kelas"}</div>
-                  <h3 className="text-lg font-semibold text-on-dark mb-2 group-hover:text-primary transition-colors">{mod?.informasiUmum?.mataPelajaran || "Modul Tanpa Judul"}</h3>
-                  <p className="text-sm text-on-dark-soft line-clamp-2">{mod?.informasiUmum?.namaPenyusun}</p>
+                  <div className="text-[12px] text-primary font-medium mb-1">{record.kelas ? `Kelas ${record.kelas}` : "Semua Kelas"}</div>
+                  <h3 className="text-lg font-semibold text-on-dark mb-2 group-hover:text-primary transition-colors">{record.mapel || "Modul Tanpa Judul"}</h3>
+                  <p className="text-sm text-on-dark-soft line-clamp-2">{record.data?.informasiUmum?.namaPenyusun}</p>
                 </div>
               ))}
             </div>

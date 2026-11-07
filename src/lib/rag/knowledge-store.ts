@@ -6,8 +6,10 @@ let cachedChunks: KnowledgeChunk[] | null = null;
 
 const CATEGORY_MAP: Record<string, KnowledgeChunk["category"]> = {
   "AGENT.md": "agent",
+  "AGENT_LKPD.md": "lkpd",
   "ARSITEKTUR.md": "architecture",
   "DESIGN.md": "design",
+  "LKPD.md": "lkpd",
   "PRD.md": "prd",
   "RULES.md": "rules",
   "SCHEMA.md": "schema",

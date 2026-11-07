@@ -12,94 +12,18 @@ import {
   TextRun,
   BorderStyle,
   HeadingLevel,
-  ShadingType,
   Header,
   ImageRun,
   VerticalAlign,
 } from "docx";
 import type { StructuredModulAjarData } from "@/types/modul";
-
-const FONT_FAMILY = "Times New Roman";
-const COLOR_PRIMARY_HEX = "2A7D6E"; // Teal resmi Modulin
-const COLOR_BORDER_HEX = "CCCCCC";
-
-const cellBorder = {
-  style: BorderStyle.SINGLE,
-  size: 1,
-  color: COLOR_BORDER_HEX,
-};
-
-const tableBorders = {
-  top: cellBorder,
-  bottom: cellBorder,
-  left: cellBorder,
-  right: cellBorder,
-  insideHorizontal: cellBorder,
-  insideVertical: cellBorder,
-};
-
-/**
- * Helper membuat paragraf dengan font Times New Roman standar
- */
-function createPara(
-  text: string,
-  options?: {
-    bold?: boolean;
-    size?: number; // 24 = 12pt
-    color?: string;
-    align?: (typeof AlignmentType)[keyof typeof AlignmentType];
-    bullet?: boolean;
-    spacingBefore?: number;
-    spacingAfter?: number;
-  }
-) {
-  return new Paragraph({
-    alignment: options?.align || AlignmentType.LEFT,
-    bullet: options?.bullet ? { level: 0 } : undefined,
-    spacing: {
-      before: options?.spacingBefore ?? 60,
-      after: options?.spacingAfter ?? 60,
-      line: 276, // 1.15 line spacing
-    },
-    children: [
-      new TextRun({
-        text,
-        font: FONT_FAMILY,
-        bold: options?.bold ?? false,
-        size: options?.size ?? 24, // 12pt
-        color: options?.color,
-      }),
-    ],
-  });
-}
-
-/**
- * Helper membuat cell tabel
- */
-function createCell(
-  children: Paragraph[],
-  options?: {
-    widthPercent?: number;
-    shadingColor?: string;
-    bold?: boolean;
-  }
-) {
-  return new TableCell({
-    width: options?.widthPercent
-      ? { size: options.widthPercent, type: WidthType.PERCENTAGE }
-      : undefined,
-    shading: options?.shadingColor
-      ? { type: ShadingType.CLEAR, fill: options.shadingColor }
-      : undefined,
-    margins: {
-      top: 120, // ~6pt
-      bottom: 120,
-      left: 140, // ~7pt
-      right: 140,
-    },
-    children: children.length > 0 ? children : [createPara("")],
-  });
-}
+import {
+  COLOR_PRIMARY_HEX,
+  FONT_FAMILY,
+  createCell,
+  createPara,
+  tableBorders,
+} from "@/lib/export/docx-helpers";
 
 /**
  * Helper membuat baris 2-kolom untuk komponen modul

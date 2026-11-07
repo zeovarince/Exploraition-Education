@@ -4,7 +4,7 @@ export interface KnowledgeChunk {
   title: string;
   headingLevel: number;
   content: string;
-  category: "agent" | "architecture" | "design" | "prd" | "rules" | "schema" | "security" | "userflow" | "general";
+  category: "agent" | "architecture" | "design" | "prd" | "rules" | "schema" | "security" | "userflow" | "lkpd" | "general";
   keywords: string[];
 }
 
@@ -52,4 +52,14 @@ export interface CurriculumRAGContext {
   };
   officialStructurePrompt: string;
   guardrailsPrompt: string;
+}
+
+/**
+ * Konteks RAG khusus generator LKPD.
+ * Struktur A–H berasal dari konstanta (template-lkpd.ts), bukan dari sini.
+ * RAG hanya menyuplai aturan format dan guardrail kurikulum.
+ */
+export interface LkpdRAGContext {
+  formatPrompt: string;
+  guardrailPrompt: string;
 }

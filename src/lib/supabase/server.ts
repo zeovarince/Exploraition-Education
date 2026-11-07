@@ -50,6 +50,23 @@ export function getSupabaseAdminClient() {
   });
 }
 
+/** Service-role client for server routes that authorize through NextAuth. */
+export function getSupabaseServiceRoleClient() {
+  if (!supabaseUrl) {
+    throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing.");
+  }
+  if (!supabaseServiceRoleKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing.");
+  }
+
+  return createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
+
 /**
  * Helper untuk mengekstrak user_id dari Authorization header jika user login
  */

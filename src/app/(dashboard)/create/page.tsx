@@ -3,6 +3,7 @@
 import React, { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, Check, GitCompareArrows, Info, Upload, Image as ImageIcon } from "lucide-react";
+import { migrateHistoryV2, saveModuleRecord } from "@/lib/storage/history";
 
 /* =========================================
  * 1. CONSTANTS & TYPES
@@ -690,9 +691,12 @@ function Generate({
           result.structuredData.schoolLogo = sessionLogo;
         }
 
+        const moduleRecord = saveModuleRecord(result.structuredData);
+        const structuredData = moduleRecord.data;
+
         localStorage.setItem(
           "modulin_active_structured",
-          JSON.stringify(result.structuredData)
+          JSON.stringify(structuredData)
         );
 
         const fullHtml = (result.sections || [])
@@ -702,32 +706,17 @@ function Generate({
         localStorage.setItem("modulin_active_html", fullHtml);
         localStorage.setItem(
           "modulin_active_title",
-          `Modul Ajar ${identityData.mapel} Kelas ${identityData.kelas}`
+          moduleRecord.title
         );
         localStorage.setItem("modulin_exported", "false");
         localStorage.setItem("modulin_edited", "false");
-
-        // Sinkronisasi ke riwayat modul lokal
-        try {
-          const historyRaw = localStorage.getItem("modulin_history");
-          const currentHistory = historyRaw ? JSON.parse(historyRaw) : [];
-          const titleKey = `${result.structuredData?.informasiUmum?.mataPelajaran || ""}_${result.structuredData?.informasiUmum?.kelas || ""}`;
-          const filtered = currentHistory.filter(
-            (item: any) =>
-              `${item?.informasiUmum?.mataPelajaran || ""}_${item?.informasiUmum?.kelas || ""}` !== titleKey
-          );
-          const updatedHistory = [result.structuredData, ...filtered].slice(0, 30);
-          localStorage.setItem("modulin_history", JSON.stringify(updatedHistory));
-        } catch (e) {
-          console.warn("Failed to update history in localStorage:", e);
-        }
 
         // Sinkronisasi ke Supabase jika login (non-blocking)
         fetch("/api/modules", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            structuredData: result.structuredData,
+            structuredData,
             htmlContent: fullHtml,
             status: "generated",
           }),
@@ -825,6 +814,7 @@ function CreatePageContent() {
 
   useEffect(() => {
     setMounted(true);
+    migrateHistoryV2();
     const qModel = searchParams.get("model");
     if (qModel && MODELS.some((m) => m.id === qModel)) {
       setSelectedModel(qModel);

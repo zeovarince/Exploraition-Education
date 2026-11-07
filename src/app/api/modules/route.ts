@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseServerClient, getAuthUserId, getSupabaseAdminClient } from "@/lib/supabase/server";
-import type { StructuredModulAjarData } from "@/types/modul";
+import { getAppApiUserContext } from "@/lib/auth/api-user";
 
 // 10 Komponen Resmi BSKAP untuk mapping module_sections
 const SECTION_DEFS = [
@@ -17,6 +16,10 @@ const SECTION_DEFS = [
   { jenis: "lembar_pengesahan", label: "Lembar Pengesahan", urutan: 11 },
 ];
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Internal server error";
+}
+
 /**
  * GET /api/modules
  * Mengambil daftar modul milik guru yang login (hanya yang aktif, soft-delete excluded).
@@ -24,9 +27,9 @@ const SECTION_DEFS = [
 export async function GET(req: NextRequest) {
   try {
     const authHeader = req.headers.get("authorization");
-    const userId = await getAuthUserId(authHeader);
+    const context = await getAppApiUserContext(authHeader);
 
-    if (!userId) {
+    if (!context) {
       return NextResponse.json({
         success: true,
         authenticated: false,
@@ -35,7 +38,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const supabase = getSupabaseServerClient(authHeader);
+    const { userId, supabase } = context;
 
     const { searchParams } = new URL(req.url);
     const statusFilter = searchParams.get("status");
@@ -68,10 +71,10 @@ export async function GET(req: NextRequest) {
       authenticated: true,
       data: modules || [],
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("[GET /api/modules] Exception:", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Internal server error" },
+      { success: false, error: errorMessage(error) },
       { status: 500 }
     );
   }
@@ -84,9 +87,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const authHeader = req.headers.get("authorization");
-    const userId = await getAuthUserId(authHeader);
+    const context = await getAppApiUserContext(authHeader);
 
-    if (!userId) {
+    if (!context) {
       return NextResponse.json(
         {
           success: false,
@@ -107,7 +110,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const supabase = getSupabaseServerClient(authHeader);
+    const { userId, supabase } = context;
     const info = structuredData.informasiUmum;
 
     // 1. Dapatkan model_id jika ada di tabel learning_models
@@ -166,7 +169,7 @@ export async function POST(req: NextRequest) {
 
     // 4. Insert 11 sections ke module_sections
     const sectionsToInsert = SECTION_DEFS.map((sec) => {
-      let secContent: any = null;
+      let secContent: unknown = null;
       if (sec.jenis === "informasi_umum") secContent = structuredData.informasiUmum;
       else if (sec.jenis === "tujuan_pembelajaran") secContent = structuredData.tujuanPembelajaran;
       else if (sec.jenis === "profil_pelajar_pancasila") secContent = structuredData.profilPelajarPancasila;
@@ -202,10 +205,10 @@ export async function POST(req: NextRequest) {
       module: newModule,
       message: "Modul ajar berhasil disimpan ke cloud database.",
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("[POST /api/modules] Exception:", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Internal server error" },
+      { success: false, error: errorMessage(error) },
       { status: 500 }
     );
   }

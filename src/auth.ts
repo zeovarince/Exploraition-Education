@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
-import { getSupabaseAdminClient } from "@/lib/supabase/server";
+import { getSupabaseServiceRoleClient } from "@/lib/supabase/server";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
@@ -17,17 +17,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async signIn({ user }) {
       if (user?.email) {
         try {
-          const supabase = getSupabaseAdminClient();
+          const supabase = getSupabaseServiceRoleClient();
+          const email = user.email.trim().toLowerCase();
           const { data: existingUser } = await supabase
             .from("users")
             .select("id")
-            .eq("email", user.email)
+            .eq("email", email)
+            .order("created_at", { ascending: true })
+            .limit(1)
             .maybeSingle();
 
           if (!existingUser) {
             await supabase.from("users").insert({
-              id: user.id || crypto.randomUUID(),
-              email: user.email,
+              // Google provider IDs are not UUIDs; `users.id` is a UUID FK.
+              id: crypto.randomUUID(),
+              email,
               nama: user.name || user.email.split("@")[0],
               avatar_url: user.image || null,
               role: "guru",

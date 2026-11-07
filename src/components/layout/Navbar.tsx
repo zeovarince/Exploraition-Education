@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { supabase } from "@/lib/supabase/client";
+import { ENABLE_LKPD } from "@/constants/features";
 
 interface UserProfileState {
   name: string;
@@ -250,6 +251,7 @@ export default function Navbar() {
   const loggedInNavItems = [
     { label: "Dashboard", href: "/dashboard" },
     { label: "Buat Modul", href: "/create" },
+    ...(ENABLE_LKPD ? [{ label: "Buat LKPD", href: "/lkpd/create" }] : []),
     { label: "Riwayat Modul", href: "/editor" },
   ];
 

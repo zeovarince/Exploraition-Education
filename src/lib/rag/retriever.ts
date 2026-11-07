@@ -1,5 +1,5 @@
 import { loadKnowledgeBase } from "./knowledge-store";
-import { CurriculumRAGContext, KnowledgeChunk, RetrievalQuery, ScoredChunk } from "./types";
+import { CurriculumRAGContext, KnowledgeChunk, LkpdRAGContext, RetrievalQuery, ScoredChunk } from "./types";
 
 // Sinonim dan ekspansi istilah umum dalam ekosistem Modulin & Kurikulum Merdeka
 const SYNONYMS: Record<string, string[]> = {
@@ -205,4 +205,78 @@ export async function getCurriculumRAGContext(
       tahapan: [],
     },
   };
+}
+
+/**
+ * Retrieval dengan ambang yang menurun.
+ * Chunk LKPD sering tidak mencapai threshold default (8) karena query
+ * berisi istilah yang tidak selalu muncul persis di heading.
+ */
+async function retrieveWithFallback(
+  query: string,
+  category: KnowledgeChunk["category"],
+  topK: number
+): Promise<ScoredChunk[]> {
+  const strict = await retrieveContext({ query, category, topK, threshold: 8 });
+  if (strict.length > 0) return strict;
+  return retrieveContext({ query, category, topK, threshold: 4 });
+}
+
+function renderChunks(chunks: ScoredChunk[]): string {
+  return chunks
+    .map((c) => `### Referensi [${c.chunk.sourceDoc}] ${c.chunk.title}:\n${c.chunk.content}`)
+    .join("\n\n");
+}
+
+/**
+ * RAG Context builder khusus LKPD.
+ *
+ * Catatan penting: fungsi ini TIDAK menentukan struktur A–H. Struktur berasal
+ * dari `src/constants/template-lkpd.ts`. Retrieval di sini hanya menyuplai
+ * aturan format dan guardrail. Kegagalan retrieval tidak boleh menggagalkan
+ * proses generate.
+ */
+export async function getLkpdRAGContext(input: {
+  materi: string;
+  fase: string;
+  jenis: string;
+  jenjang?: string;
+}): Promise<LkpdRAGContext> {
+  const isFondasi =
+    input.fase.toLowerCase().includes("fondasi") ||
+    (input.jenjang || "").toLowerCase().includes("paud") ||
+    (input.jenjang || "").toLowerCase().includes("tk");
+  const faseHint = isFondasi
+    ? "fase fondasi paud capaian perkembangan bermain belajar"
+    : `fase ${input.fase}`;
+
+  try {
+    const [formatChunks, guardrailChunks] = await Promise.all([
+      retrieveWithFallback(
+        `format LKPD ${input.jenis} ${input.materi} ${faseHint} bagian tujuan pembelajaran petunjuk belajar pojok literasi aktivitas refleksi rubrik penilaian`,
+        "lkpd",
+        2
+      ),
+      retrieveWithFallback(
+        "guardrail konten ketentuan kepatuhan kurikulum merdeka larangan bahasa peserta didik",
+        "rules",
+        2
+      ),
+    ]);
+
+    const seen = new Set<string>();
+    const uniqueFormat = formatChunks.filter((c) => {
+      if (seen.has(c.chunk.id)) return false;
+      seen.add(c.chunk.id);
+      return true;
+    });
+
+    return {
+      formatPrompt: formatChunks.length > 0 ? renderChunks(uniqueFormat) : "",
+      guardrailPrompt: guardrailChunks.length > 0 ? renderChunks(guardrailChunks) : "",
+    };
+  } catch (err) {
+    console.warn("[RAG LKPD] Retrieval gagal, memakai fallback tanpa konteks:", err);
+    return { formatPrompt: "", guardrailPrompt: "" };
+  }
 }

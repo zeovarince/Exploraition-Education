@@ -393,8 +393,54 @@ html {
     print-color-adjust: exact !important;
   }
 
+  /* Area cetak LKPD */
+  .no-print {
+    display: none !important;
+  }
+
+  .lkpd-editor-layout > :first-child {
+    display: none !important;
+  }
+
+  .lkpd-editor-layout > :last-child {
+    display: block !important;
+  }
+
+  .lkpd-editor-layout > :last-child > div {
+    position: static !important;
+    top: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  #lkpd-print-area {
+    page: lkpd;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    font-family: "Times New Roman", Times, serif !important;
+  }
+
+  #lkpd-print-area table {
+    page-break-inside: auto;
+  }
+
+  #lkpd-print-area thead {
+    display: table-header-group;
+  }
+
+  #lkpd-print-area tr {
+    page-break-inside: avoid;
+  }
+
   @page {
     margin: 1.2cm 1.5cm;
+    size: A4 portrait;
+  }
+
+  @page lkpd {
+    margin: 2.5cm 2cm 2cm 2.5cm;
     size: A4 portrait;
   }
 }

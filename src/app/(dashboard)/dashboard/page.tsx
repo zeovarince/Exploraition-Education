@@ -10,7 +10,6 @@ import {
   ArrowRight,
   BookOpen,
   Clock,
-  Calendar,
   CheckCircle2,
   BadgeCheck,
   Check,
@@ -18,42 +17,81 @@ import {
   Lightbulb,
   ChevronDown,
   User,
+  PlusCircle,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { supabase } from "@/lib/supabase/client";
 import type { StructuredModulAjarData } from "@/types/modul";
+import type { ModuleRecord, StructuredLkpdData } from "@/types/lkpd";
+import { ENABLE_LKPD } from "@/constants/features";
+import LkpdHistoryList from "@/components/lkpd/LkpdHistoryList";
+import { migrateHistoryV2 } from "@/lib/storage/history";
+import {
+  buildLkpdRecord,
+  clearLkpdDeletedId,
+  deleteLkpdHistory,
+  loadLkpdHistory,
+  saveLkpdActive,
+  upsertLkpdHistory,
+} from "@/lib/lkpd/storage";
+import { downloadLkpdDocx } from "@/lib/lkpd/download";
+import {
+  deleteCloudLkpdRecord,
+  synchronizeLkpdHistory,
+} from "@/lib/lkpd/cloud-client";
+
+interface DashboardBootState {
+  activeModule: StructuredModulAjarData | null;
+  moduleTitle: string;
+  isExported: boolean;
+  isEdited: boolean;
+}
+
+function readDashboardBootState(): DashboardBootState {
+  const fallback: DashboardBootState = {
+    activeModule: null,
+    moduleTitle: "Modul Ajar",
+    isExported: false,
+    isEdited: false,
+  };
+  if (typeof window === "undefined") return fallback;
+
+  try {
+    const rawModule = window.localStorage.getItem("modulin_active_structured");
+    return {
+      activeModule: rawModule ? JSON.parse(rawModule) as StructuredModulAjarData : null,
+      moduleTitle: window.localStorage.getItem("modulin_active_title") || "Modul Ajar",
+      isExported: window.localStorage.getItem("modulin_exported") === "true",
+      isEdited: window.localStorage.getItem("modulin_edited") === "true",
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 export default function DashboardPage() {
   const router = useRouter();
   const { data: session } = useSession();
+  const [boot] = useState<DashboardBootState>(() => readDashboardBootState());
   const [userName, setUserName] = useState<string>("");
 
   // State
-  const [activeModule, setActiveModule] = useState<StructuredModulAjarData | null>(null);
-  const [moduleTitle, setModuleTitle] = useState<string>("Modul Ajar");
-  const [isExported, setIsExported] = useState<boolean>(false);
-  const [isEdited, setIsEdited] = useState<boolean>(false);
+  const [activeModule, setActiveModule] = useState<StructuredModulAjarData | null>(boot.activeModule);
+  const [moduleTitle, setModuleTitle] = useState<string>(boot.moduleTitle);
+  const [isExported, setIsExported] = useState<boolean>(boot.isExported);
+  const [isEdited, setIsEdited] = useState<boolean>(boot.isEdited);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [mounted, setMounted] = useState<boolean>(false);
+  const [lkpdHistory, setLkpdHistory] = useState<
+    ModuleRecord<StructuredLkpdData>[]
+  >(() => (ENABLE_LKPD ? loadLkpdHistory() : []));
 
   const [openAccordion, setOpenAccordion] = useState<number | null>(null);
 
   useEffect(() => {
     try {
-      const savedStructured = localStorage.getItem("modulin_active_structured");
-      const savedTitle = localStorage.getItem("modulin_active_title");
-      const savedExported = localStorage.getItem("modulin_exported") === "true";
-      const savedEdited = localStorage.getItem("modulin_edited") === "true";
-
-      if (savedStructured) {
-        setActiveModule(JSON.parse(savedStructured));
-      }
-      if (savedTitle) {
-        setModuleTitle(savedTitle);
-      }
-      setIsExported(savedExported);
-      setIsEdited(savedEdited);
+      migrateHistoryV2();
 
       // Sinkronisasi modul dari cloud database jika tersedia
       fetch("/api/modules")
@@ -71,8 +109,31 @@ export default function DashboardPage() {
     } catch (err) {
       console.error("Error reading from localStorage:", err);
     }
-    setMounted(true);
+    const mountTimer = window.setTimeout(() => setMounted(true), 0);
+    return () => window.clearTimeout(mountTimer);
   }, []);
+
+  useEffect(() => {
+    const email = session?.user?.email?.trim().toLowerCase();
+    if (!ENABLE_LKPD || !email) return;
+    let cancelled = false;
+
+    const sync = async () => {
+      try {
+        const records = await synchronizeLkpdHistory(email);
+        if (!cancelled) setLkpdHistory(records);
+      } catch {
+        // Dashboard tetap dapat dipakai dari riwayat lokal saat cloud tidak tersedia.
+      }
+    };
+
+    void sync();
+    window.addEventListener("online", sync);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", sync);
+    };
+  }, [session?.user?.email]);
 
   // Sinkronisasi nama user untuk sapaan dashboard
   useEffect(() => {
@@ -143,9 +204,9 @@ export default function DashboardPage() {
       setIsExported(true);
 
       showToast("File Word (.docx) berhasil diunduh.");
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      alert("Gagal mengunduh file: " + err.message);
+      alert("Gagal mengunduh file: " + (err instanceof Error ? err.message : "Terjadi kendala."));
     } finally {
       setIsExporting(false);
     }
@@ -154,6 +215,64 @@ export default function DashboardPage() {
   const handleEditorClick = () => {
     localStorage.setItem("modulin_edited", "true");
     setIsEdited(true);
+  };
+
+  const handleOpenLkpd = (record: ModuleRecord<StructuredLkpdData>) => {
+    saveLkpdActive({
+      id: record.id,
+      title: record.title,
+      structured: record.data,
+    });
+    router.push("/lkpd/editor");
+  };
+
+  const handleDuplicateLkpd = (record: ModuleRecord<StructuredLkpdData>) => {
+    const duplicate = {
+      ...buildLkpdRecord({
+        ...record.data,
+        id: undefined,
+        createdAt: new Date().toISOString(),
+      }),
+      cloudOwnerEmail: session?.user?.email?.toLowerCase(),
+      pendingSync: Boolean(session?.user?.email),
+    };
+    upsertLkpdHistory(duplicate);
+    setLkpdHistory(loadLkpdHistory());
+    saveLkpdActive({
+      id: duplicate.id,
+      title: duplicate.title,
+      structured: duplicate.data,
+    });
+    router.push("/lkpd/editor");
+  };
+
+  const handleDeleteLkpd = async (id: string) => {
+    setLkpdHistory(deleteLkpdHistory(id));
+    if (!session?.user?.email) return;
+    try {
+      await deleteCloudLkpdRecord(id);
+      clearLkpdDeletedId(id);
+    } catch {
+      // Tombstone remains local and is retried when the device is online.
+    }
+  };
+
+  const handleDownloadLkpd = async (
+    record: ModuleRecord<StructuredLkpdData>,
+  ) => {
+    setIsExporting(true);
+    try {
+      await downloadLkpdDocx(record.data);
+      showToast("Dokumen LKPD berhasil diunduh.");
+    } catch (error) {
+      showToast(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengunduh dokumen LKPD.",
+      );
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   if (!mounted) return null;
@@ -323,8 +442,12 @@ export default function DashboardPage() {
             <div className="flex-1 flex items-start gap-3">
               <BookOpen className="text-[#2a7d6e] shrink-0" size={20} />
               <div>
-                <div className="text-[11px] font-inter uppercase text-[#6b6862] mb-1">Kurikulum</div>
-                <div className="text-[15px] font-inter font-semibold text-[#1a1917]">Merdeka</div>
+                <div className="text-[11px] font-inter uppercase text-[#6b6862] mb-1">
+                  {ENABLE_LKPD ? "LKPD Aktif" : "Kurikulum"}
+                </div>
+                <div className="text-[15px] font-inter font-semibold text-[#1a1917]">
+                  {ENABLE_LKPD ? lkpdHistory.length : "Merdeka"}
+                </div>
               </div>
             </div>
           </div>
@@ -522,6 +645,16 @@ export default function DashboardPage() {
                 <span className="text-[14px] font-medium">Modul Baru</span>
               </Link>
 
+              {ENABLE_LKPD && (
+                <Link
+                  href="/lkpd/create"
+                  className="mt-2 flex items-center justify-center gap-2 w-full h-[48px] border border-[#b8c9c5] bg-[#e6f3f0] text-[#2a7d6e] rounded-md hover:bg-[#d5ebe5] transition-colors"
+                >
+                  <PlusCircle size={16} />
+                  <span className="text-[14px] font-medium">Buat LKPD</span>
+                </Link>
+              )}
+
               {activeModule && !isExported && (
                 <>
                   <div className="h-[1px] bg-[#e2dbd0] my-4"></div>
@@ -557,6 +690,72 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {ENABLE_LKPD && (
+          <section className="w-full border-b border-[#e2dbd0] bg-[#f5f0e6] px-4 py-10">
+            <div className="mx-auto max-w-5xl">
+              <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <h2 className="font-display text-[26px] font-semibold text-[#1a1917]">
+                    LKPD Saya
+                  </h2>
+                  <p className="mt-1 text-[13px] text-[#6b6862]">
+                    Buka kembali LKPD yang tersimpan atau mulai lembar kerja baru.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href="/lkpd/create"
+                    className="inline-flex h-10 items-center gap-2 rounded-md bg-[#2a7d6e] px-4 text-[12px] font-medium text-white transition-colors hover:bg-[#1f6358]"
+                  >
+                    <Plus size={14} />
+                    Buat LKPD Manual
+                  </Link>
+                  <Link
+                    href="/lkpd/create?source=module"
+                    className="inline-flex h-10 items-center gap-2 rounded-md border border-[#b8c9c5] bg-white px-4 text-[12px] font-medium text-[#2a7d6e] transition-colors hover:bg-[#e6f3f0]"
+                  >
+                    <BookOpen size={14} />
+                    Buat dari Modul Ajar
+                  </Link>
+                </div>
+              </div>
+
+              {lkpdHistory.length > 0 ? (
+                <>
+                  <LkpdHistoryList
+                    items={lkpdHistory}
+                    limit={3}
+                    onOpen={handleOpenLkpd}
+                    onDuplicate={handleDuplicateLkpd}
+                    onDelete={handleDeleteLkpd}
+                    onDownload={handleDownloadLkpd}
+                  />
+                  {lkpdHistory.length > 3 ? (
+                    <div className="mt-4 text-right">
+                      <Link
+                        href="/lkpd/editor?history=1"
+                        className="text-[12px] font-medium text-[#2a7d6e] hover:underline"
+                      >
+                        Lihat semua LKPD →
+                      </Link>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="rounded-xl border border-dashed border-[#c8beb0] bg-white px-6 py-9 text-center">
+                  <FileText size={28} className="mx-auto mb-2 text-[#a09b93]" />
+                  <p className="text-[14px] font-medium text-[#1a1917]">
+                    Belum ada LKPD.
+                  </p>
+                  <p className="mt-1 text-[12px] text-[#6b6862]">
+                    LKPD yang kamu buat akan tersimpan di perangkat ini.
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* ==================== ZONA 3: PENDUKUNG ==================== */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
