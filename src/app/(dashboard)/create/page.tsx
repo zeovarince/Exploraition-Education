@@ -926,7 +926,7 @@ function CreatePageContent() {
               selectedModel={selectedModel}
               identityData={identityData}
               onDone={() => {
-                router.push("/editor");
+                router.push("/editor?active=1");
               }}
             />
           )}

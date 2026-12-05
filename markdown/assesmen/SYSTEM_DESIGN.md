@@ -18,14 +18,15 @@
 4. Guru memeriksa metadata; status menjadi READY setelah dikonfirmasi.
 5. Dokumen READY muncul di pemilih referensi.
 
-Metadata hasil tebakan tidak boleh dipakai tanpa pemeriksaan guru. PDF pindai/OCR ditunda dari MVP kecuali sudah dipilih sebagai kebutuhan awal.
+Metadata hasil ekstraksi tidak boleh dipakai tanpa pemeriksaan guru. DOCX dan PDF berbasis teks didukung pada MVP. PDF hasil pindai tanpa teks berstatus Perlu OCR, tidak dapat dipakai sebagai sumber, dan menampilkan arahan untuk mengunggah DOCX/PDF teks; OCR ditunda dari MVP.
 
 ## Pemilihan sumber dan kompatibilitas
 
 - Asesmen harian membatasi satu dokumen; UTS/UAS mendukung beberapa dokumen.
 - Modul dan LKPD dapat dicampur dalam mode pustaka.
 - Mata pelajaran harus sama pada semua sumber.
-- Perbedaan jenjang, kelas, semester, atau kurikulum ditampilkan sebelum lanjut. Aturan apakah konflik tersebut selalu memblokir atau dapat disetujui guru perlu diputuskan.
+- Mata pelajaran, kelas, jenjang, semester, dan kurikulum yang tersedia harus seragam antar-sumber; konflik memblokir lanjut.
+- Mata pelajaran dan kelas pada asesmen pustaka disalin dari sumber dan hanya-baca pada wizard; koreksi metadata dilakukan di pustaka. Buat Sendiri meminta guru mengisi nilainya.
 - Metadata asesmen final disimpan pada Assessment, bukan hanya dibaca ulang dari dokumen sumber.
 
 ## Alur generasi
@@ -55,13 +56,16 @@ Setiap butir memuat:
 - referensi sumber atau penanda bahwa butir berasal dari Buat Sendiri;
 - status peninjauan guru.
 
-Format JSON Schema final dibuat saat implementasi agar tervalidasi di server.
+Kontrak data layar memuat metadata asesmen, status generasi, dan daftar butir. Setiap butir membawa id, nomor, tipe, bab/materi, indikator, naskah, opsi beserta penanda benar, pasangan menjodohkan, kunci/jawaban yang diharapkan, rubrik, skor, referensi sumber, dan status tinjauan. Respons generasi juga membawa status selesai/gagal dan pesan kegagalan opsional. Kontrak API dan JSON Schema tervalidasi server ditetapkan pada tahap backend.
+
+Implementasi UI saat ini membuat struktur contoh bertanda [CONTOH] di browser untuk meninjau alur editor. Ini bukan hasil AI dan tidak mengirim sumber ke layanan luar; backend nantinya mengganti sumber pratinjau dengan respons generasi nyata menggunakan kontrak yang sama.
 
 ## Validasi sebelum disetujui
 
 - Total dan jumlah per tipe cocok dengan pilihan guru.
 - PG memiliki tepat satu opsi benar.
-- PG kompleks memenuhi jumlah kunci benar yang disepakati.
+- PG kompleks memiliki minimal dua kunci benar dan mengikuti ALL_OR_NOTHING atau PARTIAL_NO_NEGATIVE. Skor parsial = max(0, (benar terpilih − salah terpilih) ÷ jumlah kunci benar) × skor butir.
+- Total skor butir tepat sama dengan nilai maksimum paket (default 100) setelah pembagian dan penyesuaian pembulatan.
 - Jumlah opsi dan pasangan lengkap; tidak ada label/nomor ganda.
 - Setiap butir memiliki materi dan indikator.
 - Setiap esai memiliki jawaban yang diharapkan dan rubrik.
@@ -69,6 +73,15 @@ Format JSON Schema final dibuat saat implementasi agar tervalidasi di server.
 - Tidak ada butir kosong atau butir berulang yang jelas.
 - Referensi sumber tersedia untuk guru.
 - Konflik metadata sumber sudah ditangani.
+- Semua teks contoh/pratinjau sudah diganti dan semua butir telah ditandai ditinjau guru.
+
+## Editor dan versi asesmen
+
+- Draf frontend menyimpan status, butir, dan riwayat yang disetujui secara lokal sampai API backend tersedia.
+- Mengubah isi butir mengembalikan tinjauan butir ke NEEDS_REVIEW.
+- Butir yang dihapus atau diubah tidak mengubah butir lain; pembuatan ulang mengganti hanya butir terpilih.
+- Snapshot versi hanya dibuat saat guru menyetujui paket. Penyuntingan setelah itu membuat nomor versi berikutnya dan mempertahankan snapshot sebelumnya.
+- Versi terdahulu dapat ditampilkan atau disalin menjadi draf revisi.
 
 ## Ekspor
 
@@ -76,9 +89,13 @@ DOCX dihasilkan dari satu snapshot versi asesmen agar lembar soal, kunci, dan ki
 
 1. **Lembar soal:** identitas peserta, instruksi, butir, dan ruang jawaban sesuai kebutuhan; tanpa kunci.
 2. **Kunci dan pedoman penilaian:** kunci semua tipe, rubrik esai, dan skor.
-3. **Kisi-kisi:** nomor soal, materi/bab, indikator, tipe, jumlah, serta metadata tambahan yang diputuskan.
+3. **Kisi-kisi:** kolom wajib No, Materi, Indikator Soal, dan Bentuk Soal. Setiap nomor soal dipetakan ke satu baris; kolom tambahan dapat dipakai tanpa menghilangkan empat kolom wajib.
 
 Markdown ini adalah spesifikasi isi. Untuk mempertahankan tampilan Word, implementasi perlu memakai template DOCX yang disetujui sebagai sumber format dan mengisi bagian-bagiannya.
+
+### Status implementasi frontend
+
+Tahap UI ekspor membuat satu berkas DOCX untuk setiap keluaran yang dipilih, menggunakan snapshot versi disetujui. Keluaran siswa tidak menyertakan kunci/rubrik; pilihan menjodohkan pada lembar siswa dibalik urutannya. Kisi-kisi mempunyai kolom wajib dan satu baris per nomor. Implementasi frontend menggunakan `docx` di browser, US Letter, margin 1 inci, dan Times New Roman. Blob URL unduhan bersifat sementara dan tidak menjadi `ExportArtifact` tersimpan. Renderer server dan penerapan tata letak penuh dari template Word tetap menjadi Tahap 13.
 
 ## Keamanan dan privasi
 
@@ -86,4 +103,8 @@ Markdown ini adalah spesifikasi isi. Untuk mempertahankan tampilan Word, impleme
 - Kredensial AI hanya tersimpan di server.
 - Log tidak mencatat isi lengkap dokumen atau kunci jawaban.
 - Penghapusan dokumen menjelaskan dampaknya pada asesmen yang sudah memakai dokumen tersebut.
-- Penyedia AI dan kebijakan retensi data dipilih sebelum integrasi.
+- Hanya isi sumber yang dipilih guru dan konteks terkait yang dikirim ke generasi.
+- Konten asesmen tidak digunakan untuk melatih model; pilih penyedia yang memenuhi kebijakan ini sebelum integrasi.
+- Hasil generasi berstatus draf; guru harus meninjau dan menyetujui sebelum ekspor.
+- Pemberitahuan privasi dan persetujuan ditampilkan sebelum sumber dikirim ke layanan AI.
+- Kebijakan retensi dan penghapusan sumber dikonfirmasi sebelum integrasi.

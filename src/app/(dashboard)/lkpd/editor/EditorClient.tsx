@@ -61,6 +61,7 @@ export default function EditorClient() {
   const cloudEmail = session?.user?.email?.trim().toLowerCase() || "";
   const isCloudAuthenticated = sessionStatus === "authenticated" && Boolean(cloudEmail);
   const showHistory = searchParams.get("history") === "1";
+  const requestedRecordId = searchParams.get("recordId");
 
   const [initial] = useState(() => loadLkpdActive());
   const [data, setData] = useState<StructuredLkpdData | null>(
@@ -90,10 +91,10 @@ export default function EditorClient() {
     : null;
 
   useEffect(() => {
-    if (!initial && !data && !showHistory) {
+    if (!initial && !data && !showHistory && !requestedRecordId) {
       router.replace("/lkpd/create");
     }
-  }, [data, initial, router, showHistory]);
+  }, [data, initial, requestedRecordId, router, showHistory]);
 
   const uploadCloudRecord = useCallback(
     async (record: ModuleRecord<StructuredLkpdData>) => {
@@ -249,7 +250,7 @@ export default function EditorClient() {
     }
   };
 
-  const handleOpenHistory = (record: ModuleRecord<StructuredLkpdData>) => {
+  const handleOpenHistory = useCallback((record: ModuleRecord<StructuredLkpdData>) => {
     saveLkpdActive({
       id: record.id,
       title: record.title,
@@ -260,7 +261,14 @@ export default function EditorClient() {
     setStatus("saved");
     lastSavedRef.current = JSON.stringify(record.data);
     router.replace("/lkpd/editor");
-  };
+  }, [router]);
+
+  useEffect(() => {
+    if (!requestedRecordId) return;
+    const record = history.find((item) => item.id === requestedRecordId) ??
+      loadLkpdHistory().find((item) => item.id === requestedRecordId);
+    if (record) handleOpenHistory(record);
+  }, [handleOpenHistory, history, requestedRecordId]);
 
   const handleDuplicateHistory = (
     record: ModuleRecord<StructuredLkpdData>,

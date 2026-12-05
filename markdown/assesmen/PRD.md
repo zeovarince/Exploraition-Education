@@ -34,8 +34,8 @@ Menjelang ujian, guru perlu mengumpulkan soal, kunci, dan kisi-kisi dalam format
 | FR-03 | Sistem menampilkan daftar Modul dan LKPD yang telah tersimpan untuk dipilih | Must |
 | FR-04 | Penilaian Harian menerima satu dokumen referensi; UTS/UAS dapat menerima beberapa dokumen | Must |
 | FR-05 | Guru dapat memilih Buat Sendiri tanpa referensi Modul/LKPD | Must |
-| FR-06 | Sistem menampilkan dan memvalidasi perbedaan mata pelajaran, kelas, jenjang, dan kurikulum pada dokumen terpilih | Must |
-| FR-07 | Sistem mengisi metadata dari sumber terpilih dan meminta guru memeriksa atau memperbaikinya | Must |
+| FR-06 | Sistem memblokir gabungan sumber yang berbeda mata pelajaran, kelas, jenjang, semester, atau kurikulum yang terisi; guru harus memilih sumber yang kompatibel | Must |
+| FR-07 | Mode pustaka mengisi mata pelajaran dan kelas dari sumber secara otomatis dan menampilkannya hanya-baca; mode Buat Sendiri meminta guru memasukkannya. Metadata lain dapat diperiksa/dilengkapi sebelum lanjut | Must |
 | FR-08 | Mode Buat Sendiri meminta identitas asesmen serta bab/topik dan materi secara manual | Must |
 | FR-09 | Guru dapat mengaktifkan satu atau lebih tipe soal: pilihan ganda, pilihan ganda kompleks, menjodohkan, dan esai | Must |
 | FR-10 | Jumlah soal untuk tipe yang dipilih dapat diisi dan total jumlah soal dihitung otomatis | Must |
@@ -52,16 +52,21 @@ Menjelang ujian, guru perlu mengumpulkan soal, kunci, dan kisi-kisi dalam format
 - Mode pustaka mengizinkan pilihan Modul saja, LKPD saja, atau campuran.
 - Untuk Penilaian Harian, satu sumber dipilih. Untuk UTS/UAS, sumber dapat lebih dari satu.
 - Soal pilihan ganda biasa memiliki tepat satu kunci benar.
-- Pilihan ganda kompleks memiliki lebih dari satu kunci benar. Batas minimum kunci benar dikonfirmasi dalam kebijakan soal.
-- Setiap butir harus terhubung dengan setidaknya satu materi dan indikator.
+- Pilihan ganda kompleks memiliki minimal dua kunci benar. Guru memilih skor semua-benar atau skor parsial: max(0, (kunci benar terpilih − opsi salah terpilih) ÷ jumlah kunci benar) × skor butir.
+- Total skor paket default 100 dan dapat diubah; skor butir dibagi rata, dibulatkan dua desimal, lalu selisih pembulatan diserap butir terakhir agar total tepat.
+- Kisi-kisi ekspor wajib memuat No, Materi, Indikator Soal, dan Bentuk Soal; setiap nomor soal dipetakan ke satu baris.
 - Ekspor lembar siswa tidak memuat kunci atau rubrik.
 - Asesmen baru berstatus draf sampai guru menyetujui dan mengekspor versi final.
-- Ketidaksesuaian mata pelajaran pada sumber mencegah proses lanjut sampai sumber diperbaiki atau dihapus. Perbedaan kelas/jenjang/kurikulum ditampilkan sebagai konflik yang harus ditinjau.
+- Butir yang diubah kembali berstatus perlu ditinjau. Versi yang sudah disetujui tidak diubah langsung; revisi dimulai sebagai versi berikutnya dan snapshot sebelumnya tetap ada.
+- Ketidaksesuaian mapel, kelas, jenjang, semester, atau kurikulum yang tersedia mencegah lanjut sampai sumber kompatibel dipilih.
+- Sumber MVP adalah DOCX dan PDF teks. PDF pindai ditandai Perlu OCR dan belum dapat digunakan sampai tersedia versi dengan teks terbaca.
+- Generasi hanya menggunakan sumber yang dipilih dan konteks terkait. Konten sumber tidak digunakan untuk melatih model; semua hasil harus ditinjau dan disetujui guru sebelum ekspor.
 
 ## 7. Kebutuhan non-fungsional
 
 - Antarmuka berbahasa Indonesia dan responsif.
 - Kunci layanan AI hanya berada di backend.
+- Antarmuka menjelaskan materi apa yang diproses dan meminta persetujuan sebelum pengiriman ke layanan AI.
 - Sumber yang dipakai untuk setiap butir dapat dilacak.
 - Materi dan asesmen hanya terlihat oleh pemilik atau pihak yang diberi akses.
 - Kegagalan generasi tidak menghapus draf yang telah disimpan.

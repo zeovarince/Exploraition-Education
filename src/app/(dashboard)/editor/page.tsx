@@ -1,15 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import TipTapEditor from "@/components/editor/TipTapEditor";
 import OfficialTablePreview from "@/components/modul/OfficialTablePreview";
-import { Download, FileText, Printer, CheckCircle2, ArrowLeft, Sparkles, LayoutList, PenSquare, Cloud, Save, Loader2 } from "lucide-react";
-import Link from "next/link";
+import { Download, Printer, CheckCircle2, ArrowLeft, Sparkles, LayoutList, PenSquare, Cloud, Save, Loader2 } from "lucide-react";
 import type { StructuredModulAjarData } from "@/types/modul";
 import type { ModuleRecord } from "@/types/lkpd";
 import {
   loadModuleRecords,
-  mergeModuleRecords,
   migrateHistoryV2,
   moduleRecordFromCloud,
 } from "@/lib/storage/history";
@@ -165,11 +164,7 @@ const DEFAULT_FALLBACK_DATA: StructuredModulAjarData = {
 };
 
 export default function EditorPage() {
-  // State for list of module history entries
-  const [moduleHistory, setModuleHistory] = useState<
-    ModuleRecord<StructuredModulAjarData>[]
-  >([]);
-  // Selected module from history
+  const router = useRouter();
   const [selectedFromHistory, setSelectedFromHistory] = useState<boolean>(false);
   // Existing states retain their order
   const [activeTab, setActiveTab] = useState<"preview" | "editor">("preview");
@@ -181,60 +176,61 @@ export default function EditorPage() {
   const [isSavingCloud, setIsSavingCloud] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Ambil data dari localStorage jika ada hasil dari form /create
+  // /editor hanya membuka record yang diminta; tanpa parameter, arahkan kembali ke halaman riwayat.
   useEffect(() => {
     try {
       migrateHistoryV2();
-      const savedHtml = localStorage.getItem("modulin_active_html");
-      const savedStructured = localStorage.getItem("modulin_active_structured");
-      const savedTitle = localStorage.getItem("modulin_active_title");
+      const params = new URLSearchParams(window.location.search);
+      const requestedId = params.get("moduleId");
+      const openActiveModule = params.get("active") === "1";
+      const savedHtml = localStorage.getItem("modulin_active_html") || "";
+      const openRecord = (data: StructuredModulAjarData, title: string, id?: string, html = "") => {
+        setStructuredData(data);
+        setModuleTitle(title);
+        setContentHtml(html);
+        setSelectedFromHistory(true);
+        if (id) localStorage.setItem("modulin_active_id", id);
+        localStorage.setItem("modulin_active_structured", JSON.stringify(data));
+        localStorage.setItem("modulin_active_title", title);
+        localStorage.setItem("modulin_active_html", html);
+      };
 
-      if (savedStructured) {
-        try {
-          const parsed = JSON.parse(savedStructured);
-          setStructuredData(parsed);
-          setSelectedFromHistory(true); // Langsung buka modul aktif yang baru dibuat
-          
-          if (savedTitle) {
-            setModuleTitle(savedTitle);
-          } else {
-            setModuleTitle(`Modul Ajar ${parsed.informasiUmum?.mataPelajaran || ""} Kelas ${parsed.informasiUmum?.kelas || ""}`);
-          }
-        } catch {
-          setStructuredData(DEFAULT_FALLBACK_DATA);
+      if (requestedId) {
+        const record = loadModuleRecords().find((item) => item.id === requestedId);
+        if (record) {
+          openRecord(record.data, record.title, record.id);
+          return;
         }
-      } else {
-        setStructuredData(DEFAULT_FALLBACK_DATA);
+        fetch("/api/modules", { cache: "no-store" })
+          .then((response) => response.json())
+          .then((result) => {
+            const remoteRecords = Array.isArray(result?.data)
+              ? result.data.map(moduleRecordFromCloud).filter((item: ModuleRecord<StructuredModulAjarData> | null): item is ModuleRecord<StructuredModulAjarData> => item !== null)
+              : [];
+            const remoteRecord = remoteRecords.find((item: ModuleRecord<StructuredModulAjarData>) => item.id === requestedId);
+            if (remoteRecord) openRecord(remoteRecord.data, remoteRecord.title, remoteRecord.id);
+            else router.replace("/riwayat");
+          })
+          .catch(() => router.replace("/riwayat"));
+        return;
       }
 
-      // Load module history dari localStorage
-      const localHistoryList = loadModuleRecords();
-      setModuleHistory(localHistoryList);
-
-      // Sinkronisasi dengan riwayat cloud dari API
-      fetch("/api/modules")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data?.success && Array.isArray(data?.data) && data.data.length > 0) {
-            const cloudModules = (data.data as unknown[])
-              .map(moduleRecordFromCloud)
-              .filter(
-                (record): record is ModuleRecord<StructuredModulAjarData> =>
-                  record !== null,
-              );
-            setModuleHistory(mergeModuleRecords(localHistoryList, cloudModules));
-          }
-        })
-        .catch(() => {});
-
-      if (savedHtml) {
-        setContentHtml(savedHtml);
+      if (openActiveModule) {
+        const savedStructured = localStorage.getItem("modulin_active_structured");
+        if (savedStructured) {
+          const parsed = JSON.parse(savedStructured) as StructuredModulAjarData;
+          const savedTitle = localStorage.getItem("modulin_active_title") || `Modul Ajar ${parsed.informasiUmum?.mataPelajaran || ""} Kelas ${parsed.informasiUmum?.kelas || ""}`;
+          openRecord(parsed, savedTitle, localStorage.getItem("modulin_active_id") || undefined, savedHtml);
+          return;
+        }
       }
+
+      router.replace("/riwayat");
     } catch (err) {
-      console.error("Gagal membaca active module dari localStorage:", err);
-      setStructuredData(DEFAULT_FALLBACK_DATA);
+      console.error("Gagal membuka Modul dari riwayat:", err);
+      router.replace("/riwayat");
     }
-  }, []);
+  }, [router]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -338,40 +334,7 @@ export default function EditorPage() {
   return (
     <div className="flex-1 bg-surface-dark text-on-dark min-h-[calc(100vh-64px)] pb-[64px] print:bg-white print:text-black print:pb-0">
       {!selectedFromHistory ? (
-        <div className="max-w-5xl mx-auto px-4 mt-8">
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-2xl font-bold text-on-dark">Riwayat Modul</h1>
-            <Link href="/create" className="px-4 py-2 bg-primary text-on-primary rounded-md text-sm font-medium hover:bg-primary-active transition-colors">
-              + Buat Modul Baru
-            </Link>
-          </div>
-          
-          {moduleHistory.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {moduleHistory.map((record) => (
-                <div key={record.id} className="bg-surface-dark-elevated p-5 rounded-lg border border-surface-dark-soft cursor-pointer hover:border-primary transition-all shadow-sm group" onClick={() => {
-                  setStructuredData(record.data);
-                  setContentHtml(record.data?.informasiUmum?.namaPenyusun || "");
-                  setSelectedFromHistory(true);
-                  setActiveTab("preview");
-                }}>
-                  <div className="text-[12px] text-primary font-medium mb-1">{record.kelas ? `Kelas ${record.kelas}` : "Semua Kelas"}</div>
-                  <h3 className="text-lg font-semibold text-on-dark mb-2 group-hover:text-primary transition-colors">{record.mapel || "Modul Tanpa Judul"}</h3>
-                  <p className="text-sm text-on-dark-soft line-clamp-2">{record.data?.informasiUmum?.namaPenyusun}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-surface-dark-elevated border border-surface-dark-soft rounded-lg p-10 text-center flex flex-col items-center justify-center">
-              <FileText size={48} className="text-on-dark-soft mb-4" />
-              <h3 className="text-lg font-medium text-on-dark mb-2">Belum ada riwayat modul</h3>
-              <p className="text-sm text-on-dark-soft mb-6 max-w-md">Anda belum membuat atau mengedit modul apa pun. Buat modul pertama Anda sekarang.</p>
-              <Link href="/create" className="px-5 py-2.5 bg-primary text-on-primary rounded-md text-sm font-medium hover:bg-primary-active transition-colors">
-                Mulai Buat Modul
-              </Link>
-            </div>
-          )}
-        </div>
+        <div className="mx-auto max-w-5xl px-4 py-16 text-center text-sm text-on-dark-soft">Membuka Modul...</div>
       ) : (
         <>
           {/* Toast Notification (Hidden on print) */}
@@ -387,7 +350,7 @@ export default function EditorPage() {
             <div className="max-w-6xl mx-auto w-full flex justify-between items-center">
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => setSelectedFromHistory(false)}
+                  onClick={() => router.push("/riwayat")}
                   className="text-on-dark-soft hover:text-on-dark flex items-center gap-1.5 text-[13px] transition-colors cursor-pointer"
                 >
                   <ArrowLeft size={16} />

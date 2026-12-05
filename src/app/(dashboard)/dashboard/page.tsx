@@ -568,7 +568,7 @@ export default function DashboardPage() {
 
                 <div className="flex items-center gap-3">
                   <Link
-                    href="/editor"
+                    href="/editor?active=1"
                     onClick={handleEditorClick}
                     className="flex-1 flex items-center justify-center gap-2 bg-[#2a7d6e] text-white rounded-md h-[44px] text-[14px] font-medium hover:bg-[#1f6358] transition-colors"
                   >
@@ -617,7 +617,7 @@ export default function DashboardPage() {
             
             <div className={`bg-[#faf8f4] border border-[#e2dbd0] rounded-xl p-6 ${fadeItem(5)}`}>
               <Link
-                href={activeModule ? "/editor" : "#"}
+                href={activeModule ? "/editor?active=1" : "#"}
                 onClick={(e) => {
                   if (!activeModule) e.preventDefault();
                   else handleEditorClick();

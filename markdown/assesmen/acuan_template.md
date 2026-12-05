@@ -475,12 +475,12 @@ Mengapa kita disyariatkan melakukan sujud sahwi ketika lupa atau ragu dalam shol
 
 ---
 
-## Catatan Konversi dan Hal yang Perlu Dikonfirmasi
+## Catatan Konversi dan Keputusan Template
 
-- Lembar identitas peserta menyebut kelas VIII, sedangkan judul kisi-kisi menyebut kelas 7. Tetapkan kelas yang benar sebelum format ini dipakai.
-- Judul lembar soal memakai PABP, sedangkan kisi-kisi memakai PAI. Pilih nama mata pelajaran yang berlaku di sekolah; aplikasi sebaiknya mengambilnya dari metadata asesmen.
+- Lembar identitas peserta menyebut kelas VIII, sedangkan judul kisi-kisi menyebut kelas 7. Keduanya diperlakukan sebagai contoh yang bertentangan; kelas asesmen diambil dari metadata Modul/LKPD terpilih atau diisi guru dalam mode Buat Sendiri.
+- Judul lembar soal memakai PABP, sedangkan kisi-kisi memakai PAI. Aplikasi mempertahankan nama mapel dari Modul/LKPD terpilih atau input Buat Sendiri dan menerapkannya konsisten ke seluruh keluaran.
 - Dokumen memuat 35 pilihan ganda, 10 soal menjodohkan (nomor 36–45), dan 5 soal uraian (nomor 46–50). Jumlah ini contoh dari sumber, bukan nilai tetap untuk semua asesmen.
 - Pada struktur teks dan tabel yang terbaca, kunci pilihan ganda nomor 1–35 tidak ditemukan. Kunci menjodohkan dan uraian tersedia. Template final perlu menyediakan kunci untuk semua tipe soal.
-- Pilihan ganda kompleks belum ada pada dokumen contoh. Jika tipe ini dipakai, template final perlu memiliki instruksi dan format kunci yang menunjukkan lebih dari satu jawaban benar.
-- Kisi-kisi sumber menggunakan kolom No, Materi, Indikator Soal, dan Bentuk Soal. Untuk generator, hubungan setiap nomor soal dengan materi dan indikator perlu disimpan secara eksplisit.
+- Pilihan ganda kompleks belum ada pada dokumen contoh. Jika tipe ini dipakai, template keluaran harus menandai semua kunci benar; satu butir wajib memiliki minimal dua kunci benar.
+- Kisi-kisi sumber menggunakan kolom wajib No, Materi, Indikator Soal, dan Bentuk Soal. Generator menyimpan hubungan setiap nomor soal dengan materi dan indikator secara eksplisit.
 - Konversi Markdown mempertahankan teks dan tabel, tetapi tidak dapat menampilkan tata letak halaman, font, garis, atau posisi elemen Word secara persis.

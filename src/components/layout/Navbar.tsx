@@ -252,7 +252,8 @@ export default function Navbar() {
     { label: "Dashboard", href: "/dashboard" },
     { label: "Buat Modul", href: "/create" },
     ...(ENABLE_LKPD ? [{ label: "Buat LKPD", href: "/lkpd/create" }] : []),
-    { label: "Riwayat Modul", href: "/editor" },
+    { label: "Asesmen", href: "/assesmen/sumber" },
+    { label: "Riwayat", href: "/riwayat" },
   ];
 
   const currentNavItems = isLoggedIn ? loggedInNavItems : publicNavItems;
