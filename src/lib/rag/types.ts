@@ -1,10 +1,12 @@
+import type { AssessmentRagCitation } from "@/types/assesmen";
+
 export interface KnowledgeChunk {
   id: string;
   sourceDoc: string; // e.g. "AGENT.md", "PRD.md"
   title: string;
   headingLevel: number;
   content: string;
-  category: "agent" | "architecture" | "design" | "prd" | "rules" | "schema" | "security" | "userflow" | "lkpd" | "general";
+  category: "agent" | "architecture" | "design" | "prd" | "rules" | "schema" | "security" | "userflow" | "lkpd" | "assesmen" | "general";
   keywords: string[];
 }
 
@@ -62,4 +64,17 @@ export interface CurriculumRAGContext {
 export interface LkpdRAGContext {
   formatPrompt: string;
   guardrailPrompt: string;
+}
+
+/**
+ * Konteks RAG Generator Asesmen.
+ * Lapis 1: aturan produk asesmen (`markdown/assesmen/*`) + `RULES.md`.
+ * Lapis 2: potongan materi dari Modul/LKPD yang dipilih guru (mode pustaka).
+ */
+export interface AssessmentRAGContext {
+  rulesPrompt: string;
+  guardrailPrompt: string;
+  sourceExcerptsPrompt: string;
+  retrievedSources: AssessmentRagCitation[];
+  isPabp: boolean;
 }

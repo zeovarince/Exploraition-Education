@@ -1,5 +1,19 @@
 import { loadKnowledgeBase } from "./knowledge-store";
-import { CurriculumRAGContext, KnowledgeChunk, LkpdRAGContext, RetrievalQuery, ScoredChunk } from "./types";
+import { retrieveSourceMaterialChunks, type RetrievedSourceChunk } from "./source-chunker";
+import {
+  AssessmentRAGContext,
+  CurriculumRAGContext,
+  KnowledgeChunk,
+  LkpdRAGContext,
+  RetrievalQuery,
+  ScoredChunk,
+} from "./types";
+import type {
+  AssessmentGenerationSource,
+  AssessmentQuestionKind,
+  AssessmentRagCitation,
+  AssessmentSourceMode,
+} from "@/types/assesmen";
 
 // Sinonim dan ekspansi istilah umum dalam ekosistem Modulin & Kurikulum Merdeka
 const SYNONYMS: Record<string, string[]> = {
@@ -15,6 +29,16 @@ const SYNONYMS: Record<string, string[]> = {
   skema: ["schema", "database", "tabel", "modules", "module_sections", "rls", "supabase"],
   keamanan: ["security", "rls", "token", "google oauth", "uu pdp", "sanitasi", "xss"],
   guru: ["user", "persona", "pak andi", "bu sari", "identitas"],
+  assesmen: ["asesmen", "penilaian", "soal", "kisi-kisi", "kunci", "rubrik", "skor"],
+  asesmen: ["assesmen", "penilaian", "soal", "kisi-kisi", "kunci", "rubrik", "skor"],
+  kisi: ["kisi-kisi", "indikator", "materi", "bentuk soal", "nomor"],
+  pg_kompleks: ["pilihan ganda kompleks", "kunci benar", "skor parsial", "all_or_nothing", "partial_no_negative"],
+  menjodohkan: ["pasangan", "matching", "pernyataan", "jawaban"],
+  rubrik: ["rubric", "kriteria", "skor", "pedoman penilaian", "esai", "uraian"],
+  pabp: ["pai", "pendidikan agama", "ayat", "hadis", "sumber"],
+  uts: ["asesmen tengah semester", "penilaian", "beberapa sumber", "bab"],
+  uas: ["asesmen akhir semester", "penilaian", "beberapa sumber", "bab"],
+  harian: ["penilaian harian", "satu sumber", "modul", "lkpd"],
 };
 
 /**
@@ -279,4 +303,137 @@ export async function getLkpdRAGContext(input: {
     console.warn("[RAG LKPD] Retrieval gagal, memakai fallback tanpa konteks:", err);
     return { formatPrompt: "", guardrailPrompt: "" };
   }
+}
+
+
+/* =========================================================
+ * Generator Asesmen — RAG 2 Lapis
+ * ========================================================= */
+
+const PABP_PATTERN = /\b(pabp|pai|agama|aqidah|akidah|akhlak|fiqih|fikih|qur'?an|hadis|hadits|ski|budi pekerti)\b/i;
+
+const KIND_QUERY_TERMS: Record<AssessmentQuestionKind, string> = {
+  pg: "pilihan ganda tepat satu kunci",
+  pg_kompleks: "pilihan ganda kompleks minimal dua kunci skor parsial",
+  menjodohkan: "menjodohkan pasangan",
+  esai: "esai uraian rubrik jawaban yang diharapkan",
+};
+
+const MAX_RULE_CHUNK_CHARS = 900;
+const MAX_RULES_PROMPT_CHARS = 3200;
+const MAX_GUARDRAIL_PROMPT_CHARS = 1600;
+
+/** Mendeteksi mapel PABP/PAI/Pendidikan Agama untuk guardrail ayat/hadis. */
+export function isPabpSubject(subject: string): boolean {
+  return PABP_PATTERN.test(subject || "");
+}
+
+function clip(text: string, maxChars: number): string {
+  return text.length <= maxChars ? text : text.slice(0, maxChars).trimEnd() + " …";
+}
+
+function renderBudgeted(chunks: ScoredChunk[], maxChars: number): { text: string; used: ScoredChunk[] } {
+  const parts: string[] = [];
+  const used: ScoredChunk[] = [];
+  let total = 0;
+  for (const c of chunks) {
+    const part = `### Aturan [${c.chunk.sourceDoc}] ${c.chunk.title}:\n${clip(c.chunk.content, MAX_RULE_CHUNK_CHARS)}`;
+    if (total + part.length > maxChars && parts.length > 0) continue;
+    parts.push(part);
+    used.push(c);
+    total += part.length + 2;
+  }
+  return { text: parts.join("\n\n"), used };
+}
+
+function renderSourceExcerpts(chunks: RetrievedSourceChunk[]): string {
+  return chunks
+    .map((c, index) => `[S${index + 1}] ${c.sourceKind} · ${c.sourceTitle} · ${c.topic || "-"} · ${c.heading}\n${c.text}`)
+    .join("\n\n");
+}
+
+function dedupe(chunks: ScoredChunk[]): ScoredChunk[] {
+  const seen = new Set<string>();
+  return chunks.filter((c) => {
+    if (seen.has(c.chunk.id)) return false;
+    seen.add(c.chunk.id);
+    return true;
+  });
+}
+
+/**
+ * RAG Context builder Generator Asesmen.
+ * Lapis 1: aturan asesmen (`markdown/assesmen/*`) + guardrail `RULES.md`.
+ * Lapis 2: potongan materi sumber terpilih (hanya mode pustaka).
+ * Kegagalan retrieval tidak menggagalkan generasi; aturan inti tetap ada di template prompt.
+ */
+export async function getAssessmentRAGContext(input: {
+  examLabel: string;
+  subject: string;
+  level: string;
+  className: string;
+  phase?: string;
+  curriculum: string;
+  sourceMode: AssessmentSourceMode;
+  sources: AssessmentGenerationSource[];
+  batchSlots: Array<{ chapter: string; indicator: string; kind: AssessmentQuestionKind }>;
+}): Promise<AssessmentRAGContext & { sourceChunks: RetrievedSourceChunk[] }> {
+  const isPabp = isPabpSubject(input.subject);
+  const kinds = [...new Set(input.batchSlots.map((slot) => slot.kind))];
+  const retrievedSources: AssessmentRagCitation[] = [];
+
+  let rulesPrompt = "";
+  let guardrailPrompt = "";
+  try {
+    const [ruleChunks, guardrailChunks] = await Promise.all([
+      retrieveWithFallback(
+        `aturan asesmen ${input.examLabel} kisi-kisi skor ${kinds.map((kind) => KIND_QUERY_TERMS[kind]).join(" ")}`,
+        "assesmen",
+        4
+      ),
+      retrieveWithFallback(
+        "guardrail konten ketentuan kepatuhan kurikulum merdeka larangan bahasa peserta didik",
+        "rules",
+        2
+      ),
+    ]);
+    const rules = renderBudgeted(dedupe(ruleChunks), MAX_RULES_PROMPT_CHARS);
+    const guardrails = renderBudgeted(dedupe(guardrailChunks), MAX_GUARDRAIL_PROMPT_CHARS);
+    rulesPrompt = rules.text;
+    guardrailPrompt = guardrails.text;
+    for (const c of [...rules.used, ...guardrails.used]) {
+      retrievedSources.push({ doc: c.chunk.sourceDoc, section: c.chunk.title, kind: "rule", score: c.score });
+    }
+  } catch (err) {
+    console.warn(
+      "[RAG Asesmen] Retrieval aturan gagal, memakai aturan bawaan template:",
+      err instanceof Error ? err.message : "unknown"
+    );
+  }
+
+  let sourceChunks: RetrievedSourceChunk[] = [];
+  if (input.sourceMode === "library" && input.sources.length > 0) {
+    const seen = new Set<string>();
+    const queries = input.batchSlots
+      .map((slot) => ({ chapter: slot.chapter, indicator: slot.indicator }))
+      .filter((query) => {
+        const key = query.chapter + "||" + query.indicator;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    sourceChunks = retrieveSourceMaterialChunks({ sources: input.sources, subject: input.subject, queries });
+    for (const c of sourceChunks) {
+      retrievedSources.push({ doc: c.sourceTitle, section: c.heading, kind: "source_material", score: c.score });
+    }
+  }
+
+  return {
+    rulesPrompt,
+    guardrailPrompt,
+    sourceExcerptsPrompt: sourceChunks.length ? renderSourceExcerpts(sourceChunks) : "",
+    retrievedSources,
+    isPabp,
+    sourceChunks,
+  };
 }

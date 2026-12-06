@@ -120,17 +120,17 @@ Status checkbox mencerminkan pekerjaan yang sudah selesai berdasarkan kriteria p
 ### Tahap 11 — Backend generasi dan validasi
 **Penanggung jawab: Reno**
 
-- [ ] Tetapkan kontrak keluaran terstruktur untuk hasil generasi.
-- [ ] Buat generator berdasarkan sumber terpilih dan kisi-kisi.
-- [ ] Validasi kunci PG, PG kompleks, menjodohkan, dan rubrik esai.
-- [ ] Simpan referensi sumber pada setiap butir.
-- [ ] Tangani kegagalan generasi tanpa menghapus draf.
+- [x] Tetapkan kontrak keluaran terstruktur untuk hasil generasi.
+- [x] Buat generator berdasarkan sumber terpilih dan kisi-kisi.
+- [x] Validasi kunci PG, PG kompleks, menjodohkan, dan rubrik esai.
+- [x] Simpan referensi sumber pada setiap butir.
+- [x] Tangani kegagalan generasi tanpa menghapus draf.
 
 ### Tahap 12 — Backend editor dan versi
 **Penanggung jawab: Reno**
 
 - [ ] Sediakan API untuk mengedit dan menghapus butir.
-- [ ] Buat ulang butir terpilih tanpa mengganti butir lain.
+- [x] Buat ulang butir terpilih tanpa mengganti butir lain.
 - [ ] Validasi perubahan kunci, rubrik, skor, dan indikator.
 - [ ] Simpan draf dan status persetujuan.
 - [ ] Buat versi baru setelah perubahan pada paket yang sudah disetujui.

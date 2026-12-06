@@ -5,13 +5,20 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, CircleAlert,
-  ClipboardCheck, FileText, GraduationCap, LockKeyhole, Plus, Search,
+  ClipboardCheck, GraduationCap, LockKeyhole, Plus, Search,
   ShieldCheck, Trash2, X,
 } from "lucide-react";
-import { loadModuleRecords } from "@/lib/storage/history";
-import { loadLkpdHistory } from "@/lib/lkpd/storage";
+import { loadModuleRecords, mergeModuleRecords, moduleRecordFromCloud } from "@/lib/storage/history";
+import { fetchCloudLkpdHistory } from "@/lib/lkpd/cloud-client";
+import { loadLkpdHistory, mergeLkpdHistory } from "@/lib/lkpd/storage";
+import {
+  buildSourceContentText,
+  extractSourceSectionsFromLkpd,
+  extractSourceSectionsFromModul,
+} from "@/lib/assesmen/source-extractor";
 import type { StructuredModulAjarData } from "@/types/modul";
 import type { ModuleRecord, StructuredLkpdData } from "@/types/lkpd";
+import type { AssessmentSourceSection } from "@/types/assesmen";
 import AssessmentGenerationReview from "./GenerationReview";
 
 type ExamKind = "ph" | "uts" | "uas";
@@ -22,6 +29,7 @@ type Source = {
   className: string; phase: string; semester: string; curriculum: string;
   topic: string; indicators: string[]; reviewed: boolean;
   extraction: "ready" | "pending"; fileName?: string;
+  sections?: AssessmentSourceSection[]; contentText?: string;
 };
 type Context = {
   title: string; subject: string; level: string; className: string;
@@ -48,7 +56,7 @@ type WizardDraft = {
 
 const LIBRARY_KEY = "modulin_assesmen_source_library_v1";
 const WIZARD_DRAFT_KEY = "modulin_assesmen_wizard_draft_v1";
-const EMPTY_COUNTS: Counts = { pg: 0, pg_kompleks: 0, menjodohkan: 0, esai: 0 };
+const CLOUD_TIMEOUT_MS = 8000;
 const EMPTY_CONTEXT: Context = {
   title: "", subject: "", level: "", className: "", phase: "",
   semester: "", curriculum: "", chapters: [""],
@@ -72,7 +80,9 @@ function kindLabel(kind: SourceKind) { return kind === "modul" ? "Modul Ajar" : 
 
 function mapModule(record: ModuleRecord<StructuredModulAjarData>): Source {
   const info = record.data.informasiUmum;
+  const sections = extractSourceSectionsFromModul(record.data);
   return {
+    sections, contentText: buildSourceContentText(sections),
     id: "modul:" + record.id, kind: "modul", title: record.title || "Modul Ajar",
     subject: info.mataPelajaran || record.mapel || "",
     level: info.jenjangSekolah || "", className: info.kelas || record.kelas || "",
@@ -84,7 +94,9 @@ function mapModule(record: ModuleRecord<StructuredModulAjarData>): Source {
 }
 function mapLkpd(record: ModuleRecord<StructuredLkpdData>): Source {
   const identity = record.data.identitas;
+  const sections = extractSourceSectionsFromLkpd(record.data);
   return {
+    sections, contentText: buildSourceContentText(sections),
     id: "lkpd:" + record.id, kind: "lkpd", title: record.title || "LKPD",
     subject: identity.mataPelajaran || record.mapel || "",
     level: identity.jenjang || "", className: identity.kelas || record.kelas || "",
@@ -94,15 +106,21 @@ function mapLkpd(record: ModuleRecord<StructuredLkpdData>): Source {
     reviewed: false, extraction: "ready",
   };
 }
-function readSources(): Source[] {
+function readSources(
+  modules: ModuleRecord<StructuredModulAjarData>[] = loadModuleRecords(),
+  lkpd: ModuleRecord<StructuredLkpdData>[] = loadLkpdHistory(),
+): Source[] {
   let library: SourceLibrary = {};
   try {
     library = JSON.parse(window.localStorage.getItem(LIBRARY_KEY) || "{}") as SourceLibrary;
   } catch { library = {}; }
   const hidden = new Set(library.hiddenIds || []);
+  const safeMap = <T,>(records: T[], mapper: (record: T) => Source) => records.flatMap((record) => {
+    try { return [mapper(record)]; } catch { return []; }
+  });
   const base = [
-    ...loadModuleRecords().map(mapModule),
-    ...loadLkpdHistory().map(mapLkpd),
+    ...safeMap(modules, mapModule),
+    ...safeMap(lkpd, mapLkpd),
     ...(library.uploads || []).map((item) => ({ ...item, indicators: [] })),
   ];
   return base.filter((item) => !hidden.has(item.id))
@@ -147,6 +165,7 @@ export default function AssessmentWizardPage() {
   const [mode, setMode] = useState<"library" | "manual">("library");
   const [sources, setSources] = useState<Source[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [sourcesSettled, setSourcesSettled] = useState(false);
   const [workspaceHydrated, setWorkspaceHydrated] = useState(false);
   const [filter, setFilter] = useState<"semua" | SourceKind>("semua");
   const [query, setQuery] = useState("");
@@ -161,8 +180,51 @@ export default function AssessmentWizardPage() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    try { setSources(readSources()); } catch { setSources([]); }
-    setLoaded(true);
+    let active = true;
+    let cloudApplied = false;
+    // 1. Tampilkan pustaka lokal secepatnya.
+    const localTimer = window.setTimeout(() => {
+      if (!active || cloudApplied) return;
+      try { setSources(readSources()); } catch { setSources([]); }
+      setLoaded(true);
+    }, 0);
+    // 2. Sinkron non-blocking dengan Modul/LKPD cloud (pola yang sama dengan /assesmen/sumber).
+    const refreshFromCloud = async () => {
+      try {
+        const [moduleResponse, remoteLkpd] = await Promise.all([
+          fetch("/api/modules", { cache: "no-store", signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS) })
+            .then((response) => response.json())
+            .catch(() => null),
+          Promise.race([
+            fetchCloudLkpdHistory(),
+            new Promise<ModuleRecord<StructuredLkpdData>[]>((resolve) => window.setTimeout(() => resolve([]), CLOUD_TIMEOUT_MS)),
+          ]).catch(() => []),
+        ]);
+        const remoteModules = Array.isArray(moduleResponse?.data)
+          ? moduleResponse.data.map(moduleRecordFromCloud).filter((item: ModuleRecord<StructuredModulAjarData> | null): item is ModuleRecord<StructuredModulAjarData> => item !== null)
+          : [];
+        if (!active) return;
+        const modules = mergeModuleRecords(loadModuleRecords(), remoteModules);
+        const lkpd = mergeLkpdHistory(loadLkpdHistory(), remoteLkpd);
+        cloudApplied = true;
+        setSources(readSources(modules, lkpd));
+      } catch {
+        // Cloud tidak tersedia: tetap memakai pustaka lokal.
+        if (active && !cloudApplied) {
+          try { setSources(readSources()); } catch { setSources([]); }
+        }
+      } finally {
+        if (active) {
+          setLoaded(true);
+          setSourcesSettled(true);
+        }
+      }
+    };
+    void refreshFromCloud();
+    return () => {
+      active = false;
+      window.clearTimeout(localTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -326,10 +388,6 @@ export default function AssessmentWizardPage() {
       ? { ...row, counts: { ...row.counts, [kind]: Math.max(0, Math.floor(value || 0)) } }
       : row));
   }
-  function addIndicator() {
-    setRows((previous) => [...previous, { id: makeId(), chapter: chapters[0] || "", indicator: "", counts: emptyCounts() }]);
-  }
-
   function startNewAssessment() {
     window.localStorage.removeItem(WIZARD_DRAFT_KEY);
     setStep(1);
@@ -405,7 +463,7 @@ export default function AssessmentWizardPage() {
               <div className="mt-3 space-y-2">{context.chapters.map((chapter, index) => <div key={index} className="flex gap-2"><input value={chapter} aria-label={"Bab " + (index + 1)} onChange={(event) => { const next = [...context.chapters]; next[index] = event.target.value; updateContext("chapters", next); }} placeholder={"Bab atau topik " + (index + 1)} className={INPUT} /><button type="button" disabled={context.chapters.length <= 1} onClick={() => updateContext("chapters", context.chapters.filter((_, current) => current !== index))} aria-label="Hapus bab" className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#e2dbd0] text-[#8a625a] disabled:opacity-40"><X size={15} /></button></div>)}</div>
             </div>
             {mode === "manual" && <p className="mt-3 rounded-lg border border-[#d7e7e2] bg-[#f3f8f6] px-3 py-2.5 text-xs text-[#416b60]">Mode Buat Sendiri aktif. Tidak ada sumber Modul/LKPD yang digunakan.</p>}
-            <div className="mt-4 flex gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 text-xs leading-5 text-[#416b60]"><ShieldCheck size={17} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Privasi dan peninjauan saat AI diaktifkan</p><p className="mt-1">Kebijakan produk: hanya materi dari sumber yang dipilih dan konteks terkait yang diproses; sumber dibatasi untuk pemilik/pihak berizin dan tidak digunakan melatih model. Semua soal, kunci, rubrik, dan kisi-kisi tetap berupa draf sampai ditinjau serta disetujui guru.</p><p className="mt-1 font-medium">Integrasi AI/backend belum aktif; persetujuan pengiriman akan diminta sebelum generasi diaktifkan.</p></div></div>
+            <div className="mt-4 flex gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 text-xs leading-5 text-[#416b60]"><ShieldCheck size={17} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Privasi dan peninjauan saat AI diaktifkan</p><p className="mt-1">Kebijakan produk: hanya materi dari sumber yang dipilih dan konteks terkait yang diproses; sumber dibatasi untuk pemilik/pihak berizin dan tidak digunakan melatih model. Semua soal, kunci, rubrik, dan kisi-kisi tetap berupa draf sampai ditinjau serta disetujui guru.</p><p className="mt-1 font-medium">Persetujuan pengiriman ke layanan AI diminta di tahap Generasi, sebelum materi apa pun dikirim.</p></div></div>
           </div>
 
           <div className="border-t border-[#ebe5db] pt-5"><StepTitle number="02" title="Pilih tipe dan jumlah soal" detail="Centang tipe soal lalu isi jumlah; total dihitung otomatis." />
@@ -453,7 +511,9 @@ export default function AssessmentWizardPage() {
           <div className="mt-5 flex flex-col-reverse gap-2 border-t border-[#ebe5db] pt-4 sm:flex-row sm:items-center sm:justify-between"><button type="button" onClick={() => setStep(2)} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862]"><ChevronLeft size={16} />Kembali ke detail</button><button type="button" disabled={!blueprintValid} onClick={() => { setNotice(""); setStep(4); }} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45">Lanjut ke generasi<ChevronRight size={16} /></button></div>
         </section>}
 
-        {(step === 4 || step === 5 || step === 6) && <AssessmentGenerationReview
+        {(step === 4 || step === 5 || step === 6) && mode === "library" && !sourcesSettled && <section className="rounded-2xl border border-[#e2dbd0] bg-white p-8 text-center text-sm text-[#6b6862] shadow-sm">Menyinkronkan sumber Modul/LKPD terpilih…</section>}
+
+        {(step === 4 || step === 5 || step === 6) && (mode === "manual" || sourcesSettled) && <AssessmentGenerationReview
           step={step}
           setStep={setStep}
           onBackToBlueprint={() => setStep(3)}
@@ -479,6 +539,7 @@ export default function AssessmentWizardPage() {
             subject: context.subject,
             level: context.level,
             className: context.className,
+            phase: context.phase,
             semester: context.semester,
             curriculum: context.curriculum,
             sourceMode: mode,
@@ -489,6 +550,15 @@ export default function AssessmentWizardPage() {
               kind: kindLabel(source.kind),
               title: source.title,
               topic: source.topic,
+              subject: source.subject,
+              level: source.level,
+              className: source.className,
+              phase: source.phase,
+              semester: source.semester,
+              curriculum: source.curriculum,
+              indicators: source.indicators.slice(0, 60),
+              sections: source.sections,
+              contentText: source.contentText,
             })),
             counts,
             rows,

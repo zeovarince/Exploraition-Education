@@ -3,73 +3,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { AlignmentType, BorderStyle, Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
-import { AlertCircle, ArrowLeft, Check, ChevronRight, CircleCheck, Download, FileText, History, Plus, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, ChevronRight, CircleCheck, Download, FileText, History, Plus, RefreshCw, Save, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { saveAssessmentHistory } from "@/lib/assesmen/history";
+import { supabase } from "@/lib/supabase/client";
+import type {
+  ApprovedVersion,
+  AssessmentGenerateResponse,
+  AssessmentGenerationCounts,
+  AssessmentGenerationInput,
+  AssessmentGenerationMeta,
+  AssessmentQuestion,
+  AssessmentQuestionKind,
+  AssessmentRegenerateItemResponse,
+  StoredDraft,
+} from "@/types/assesmen";
 
-export type AssessmentQuestionKind = "pg" | "pg_kompleks" | "menjodohkan" | "esai";
-export type AssessmentGenerationCounts = Record<AssessmentQuestionKind, number>;
-export type AssessmentGenerationSource = {
-  id: string;
-  kind: string;
-  title: string;
-  topic: string;
-};
-export type AssessmentGenerationRow = {
-  id: string;
-  chapter: string;
-  indicator: string;
-  counts: AssessmentGenerationCounts;
-};
-export type AssessmentGenerationInput = {
-  fingerprint: string;
-  title: string;
-  examLabel: string;
-  subject: string;
-  level: string;
-  className: string;
-  semester: string;
-  curriculum: string;
-  sourceMode: "library" | "manual";
-  maxPoints: number;
-  complexScoring: "all_or_nothing" | "partial_no_negative";
-  sources: AssessmentGenerationSource[];
-  counts: AssessmentGenerationCounts;
-  rows: AssessmentGenerationRow[];
-};
+export type {
+  AssessmentGenerationCounts,
+  AssessmentGenerationInput,
+  AssessmentGenerationRow,
+  AssessmentGenerationSource,
+  AssessmentQuestionKind,
+} from "@/types/assesmen";
+
 type Step = 4 | 5 | 6;
-type DraftOption = { label: string; text: string; isCorrect: boolean };
-type DraftPair = { left: string; right: string };
-type DraftCriterion = { id: string; criterion: string; points: number };
-type DraftSourceReference = { id: string; kind: string; title: string; chapter: string };
-type AssessmentQuestion = {
-  id: string;
-  number: number;
-  kind: AssessmentQuestionKind;
-  chapter: string;
-  indicator: string;
-  prompt: string;
-  points: number;
-  options: DraftOption[];
-  pairs: DraftPair[];
-  answerKey: string;
-  rubric: DraftCriterion[];
-  sourceReferences: DraftSourceReference[];
-  reviewed: boolean;
-};
-type ApprovedVersion = {
-  number: number;
-  savedAt: string;
-  title: string;
-  items: AssessmentQuestion[];
-};
-type StoredDraft = {
-  items: AssessmentQuestion[];
-  versions: ApprovedVersion[];
-  versionNumber: number;
-  assessmentStatus: "DRAFT" | "NEEDS_REVIEW" | "APPROVED";
-  generationStatus: "idle" | "generating" | "ready" | "failed";
-  generationError: string;
-};
 type ExportKind = "student" | "answer_key" | "blueprint";
 type ExportArtifact = { kind: ExportKind; label: string; fileName: string; url: string };
 type Props = {
@@ -86,7 +43,12 @@ const QUESTION_LABELS: Record<AssessmentQuestionKind, string> = {
   menjodohkan: "Menjodohkan",
   esai: "Esai",
 };
-const OPTION_LABELS = ["A", "B", "C", "D"];
+const PROVIDER_LABELS: Record<AssessmentGenerationMeta["provider"], string> = {
+  gemini: "Google Gemini",
+  groq: "Groq",
+  nvidia: "NVIDIA",
+  openrouter: "OpenRouter",
+};
 const roundPoints = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const EXPORT_LABELS: Record<ExportKind, string> = {
   student: "Lembar soal siswa",
@@ -203,69 +165,47 @@ function kindName(kind: AssessmentQuestionKind) {
 function cloneItems(items: AssessmentQuestion[]) {
   return JSON.parse(JSON.stringify(items)) as AssessmentQuestion[];
 }
-function createPreviewQuestion(
-  row: AssessmentGenerationRow,
-  kind: AssessmentQuestionKind,
-  number: number,
-  points: number,
-  sources: AssessmentGenerationSource[],
-): AssessmentQuestion {
-  const matchingSources = sources.filter((source) =>
-    source.topic.trim().toLocaleLowerCase("id-ID") === row.chapter.trim().toLocaleLowerCase("id-ID")
-  );
-  const citedSources = matchingSources.length ? matchingSources : sources;
-  return {
-    id: typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : Math.random().toString(36).slice(2) + Date.now().toString(36),
-    number,
-    kind,
-    chapter: row.chapter,
-    indicator: row.indicator,
-    prompt: "[CONTOH] Tulis naskah soal yang mengukur indikator: " + row.indicator,
-    points,
-    options: kind === "pg" || kind === "pg_kompleks"
-      ? OPTION_LABELS.map((label, index) => ({
-          label,
-          text: "[CONTOH] Opsi " + label,
-          isCorrect: kind === "pg_kompleks" ? index < 2 : index === 0,
-        }))
-      : [],
-    pairs: kind === "menjodohkan"
-      ? [
-          { left: "[CONTOH] Pernyataan 1", right: "[CONTOH] Pasangan 1" },
-          { left: "[CONTOH] Pernyataan 2", right: "[CONTOH] Pasangan 2" },
-        ]
-      : [],
-    answerKey: kind === "esai" ? "[CONTOH] Tulis jawaban yang diharapkan." : "",
-    rubric: kind === "esai"
-      ? [{ id: "rubric-" + number, criterion: "[CONTOH] Kriteria penilaian", points }]
-      : [],
-    sourceReferences: citedSources.map((source) => ({
-      id: source.id,
-      kind: source.kind,
-      title: source.title,
-      chapter: row.chapter,
-    })),
-    reviewed: false,
-  };
+/** Payload API tanpa fingerprint (fingerprint hanya kunci draf lokal). */
+function assessmentPayload(input: AssessmentGenerationInput) {
+  return { ...input, fingerprint: undefined };
 }
-function createPreviewItems(input: AssessmentGenerationInput) {
-  const plan = input.rows.flatMap((row) =>
-    (Object.keys(QUESTION_LABELS) as AssessmentQuestionKind[])
-      .flatMap((kind) => Array.from({ length: row.counts[kind] }, () => ({ row, kind })))
-  );
-  if (!plan.length) throw new Error("Belum ada butir yang dialokasikan pada kisi-kisi.");
-  const basePoints = Math.floor((input.maxPoints / plan.length) * 100) / 100;
-  let allocatedPoints = 0;
-  return plan.map(({ row, kind }, index) => {
-    const points = index === plan.length - 1
-      ? roundPoints(input.maxPoints - allocatedPoints)
-      : basePoints;
-    allocatedPoints = roundPoints(allocatedPoints + points);
-    return createPreviewQuestion(row, kind, index + 1, points, input.sources);
-  });
+
+/** Header API asesmen: sesi Google (NextAuth) terkirim lewat cookie; sesi email (Supabase) lewat Bearer token. */
+async function assessmentRequestHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch {
+    // Tanpa sesi Supabase: server tetap memeriksa cookie NextAuth.
+  }
+  return headers;
 }
+
+async function readApiJson<T extends { success: boolean; error?: string }>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    const message = response.status === 504 || response.status === 408
+      ? "Server tidak merespons tepat waktu. Coba lagi atau kurangi jumlah soal per generasi."
+      : "Respons server tidak dapat dibaca (HTTP " + response.status + ").";
+    return { success: false, error: message } as T;
+  }
+}
+
+function isAbortError(error: unknown) {
+  return error instanceof DOMException ? error.name === "AbortError" : error instanceof Error && error.name === "AbortError";
+}
+
+function isValidQuestionList(value: unknown): value is AssessmentQuestion[] {
+  return Array.isArray(value) && value.every((item) => item && typeof item === "object" && typeof (item as AssessmentQuestion).id === "string" && typeof (item as AssessmentQuestion).number === "number");
+}
+
+function hasPreviewPlaceholder(items: AssessmentQuestion[]) {
+  return items.some((item) => item.prompt.includes("[CONTOH]"));
+}
+
 function questionAnswerSummary(item: AssessmentQuestion) {
   if (item.kind === "pg" || item.kind === "pg_kompleks") {
     const keys = item.options.filter((option) => option.isCorrect).map((option) => option.label);
@@ -292,11 +232,17 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
   const [exportStatus, setExportStatus] = useState<"idle" | "generating" | "success" | "failed">("idle");
   const [exportMessage, setExportMessage] = useState("");
   const [exportArtifacts, setExportArtifacts] = useState<ExportArtifact[]>([]);
+  const [aiConsent, setAiConsent] = useState(false);
+  const [lastGeneration, setLastGeneration] = useState<AssessmentGenerationMeta | undefined>(undefined);
+  const [regeneratingItemId, setRegeneratingItemId] = useState<string | null>(null);
   const exportUrls = useRef<string[]>([]);
-  const generationTimer = useRef<number | null>(null);
+  const generationAbort = useRef<AbortController | null>(null);
+  const regenerateAbort = useRef<AbortController | null>(null);
 
   useEffect(() => () => {
-    if (generationTimer.current !== null) window.clearTimeout(generationTimer.current);
+    // Navigasi keluar: batalkan request tanpa menandai draf gagal.
+    generationAbort.current?.abort();
+    regenerateAbort.current?.abort();
     exportUrls.current.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
@@ -316,9 +262,10 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
       setGenerationStatus(saved.generationStatus === "generating" ? "failed" : saved.generationStatus || "idle");
       setGenerationError(
         saved.generationStatus === "generating"
-          ? "Pratinjau terhenti. Draf sebelumnya tetap tersedia dan dapat dibuka kembali."
+          ? "Generasi sebelumnya terhenti sebelum selesai (halaman ditutup atau dimuat ulang). Draf sebelumnya tetap tersedia."
           : saved.generationError || ""
       );
+      setLastGeneration(saved.lastGeneration);
     }
     setLoadedKey(storageKey);
   }, [storageKey]);
@@ -332,13 +279,14 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
       assessmentStatus,
       generationStatus,
       generationError,
+      lastGeneration,
     };
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(stored));
     } catch {
-      setEditorNotice("Penyimpanan lokal penuh atau tidak tersedia. Ekspor/backend belum aktif.");
+      setEditorNotice("Penyimpanan lokal penuh atau tidak tersedia. Draf mungkin tidak tersimpan di browser ini.");
     }
-  }, [assessmentStatus, generationError, generationStatus, items, loadedKey, storageKey, versionNumber, versions]);
+  }, [assessmentStatus, generationError, generationStatus, items, lastGeneration, loadedKey, storageKey, versionNumber, versions]);
 
   const totalPlanned = Object.values(input.counts).reduce((sum, count) => sum + count, 0);
   const totalPoints = roundPoints(items.reduce((sum, item) => sum + (Number(item.points) || 0), 0));
@@ -393,35 +341,62 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
   const canApprove = items.length > 0 && issues.length === 0 && assessmentStatus !== "APPROVED";
   const viewedSnapshot = versions.find((version) => version.number === viewingVersion);
 
-  function startPreviewGeneration() {
+  async function startAiGeneration() {
+    if (!aiConsent || generationStatus === "generating") return;
+    generationAbort.current?.abort();
+    const controller = new AbortController();
+    generationAbort.current = controller;
     setGenerationError("");
     setEditorNotice("");
     setGenerationStatus("generating");
-    generationTimer.current = window.setTimeout(() => {
-      try {
-        const generated = createPreviewItems(input);
-        setItems(generated);
-        saveAssessmentHistory({
-          id: stableHash(input.fingerprint),
-          title: input.title || input.examLabel,
-          examLabel: input.examLabel,
-          subject: input.subject,
-          className: input.className,
-          itemCount: generated.length,
-          status: "NEEDS_REVIEW",
-          updatedAt: new Date().toISOString(),
-        });
-        if (assessmentStatus === "APPROVED") {
-          setVersionNumber((current) => Math.max(current, ...versions.map((version) => version.number), 0) + 1);
-        }
-        setAssessmentStatus("NEEDS_REVIEW");
-        setGenerationStatus("ready");
-        setStep(5);
-      } catch (error) {
+    try {
+      const response = await fetch("/api/assesmen/generate", {
+        method: "POST",
+        headers: await assessmentRequestHeaders(),
+        credentials: "same-origin",
+        signal: controller.signal,
+        body: JSON.stringify({ ...assessmentPayload(input), consentAccepted: true }),
+      });
+      const data = await readApiJson<AssessmentGenerateResponse>(response);
+      if (controller.signal.aborted) return;
+      if (!response.ok || !data.success || !isValidQuestionList(data.items) || !data.provider) {
+        // Gagal: items, versi, dan draf lokal tidak disentuh.
         setGenerationStatus("failed");
-        setGenerationError(error instanceof Error ? error.message : "Pratinjau gagal dibuat.");
+        setGenerationError(data.error || "Generasi AI gagal (HTTP " + response.status + ").");
+        return;
       }
-    }, 350);
+      const generated = data.items;
+      setItems(generated);
+      setLastGeneration({
+        provider: data.provider,
+        model: data.model || "",
+        ragCount: data.ragSources?.length || 0,
+        generatedAt: new Date().toISOString(),
+        warnings: data.warnings || [],
+      });
+      saveAssessmentHistory({
+        id: stableHash(input.fingerprint),
+        title: input.title || input.examLabel,
+        examLabel: input.examLabel,
+        subject: input.subject,
+        className: input.className,
+        itemCount: generated.length,
+        status: "NEEDS_REVIEW",
+        updatedAt: new Date().toISOString(),
+      });
+      if (assessmentStatus === "APPROVED") {
+        setVersionNumber((current) => Math.max(current, ...versions.map((version) => version.number), 0) + 1);
+      }
+      setAssessmentStatus("NEEDS_REVIEW");
+      setGenerationStatus("ready");
+      setStep(5);
+    } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) return;
+      setGenerationStatus("failed");
+      setGenerationError("Koneksi ke server terputus. Periksa jaringan lalu coba lagi.");
+    } finally {
+      if (generationAbort.current === controller) generationAbort.current = null;
+    }
   }
 
   function updateQuestion(id: string, patch: Partial<AssessmentQuestion>) {
@@ -440,17 +415,63 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
     setEditorNotice("Butir dihapus. Kisi-kisi dan jumlah soal harus disesuaikan sebelum versi dapat disetujui.");
   }
 
-  function regenerateQuestion(item: AssessmentQuestion) {
-    const row: AssessmentGenerationRow = {
-      id: item.id,
-      chapter: item.chapter,
-      indicator: item.indicator,
-      counts: { pg: 0, pg_kompleks: 0, menjodohkan: 0, esai: 0 },
-    };
-    const replacement = createPreviewQuestion(row, item.kind, item.number, item.points, input.sources);
-    setItems((previous) => previous.map((current) => current.id === item.id ? replacement : current));
-    setAssessmentStatus("NEEDS_REVIEW");
-    setEditorNotice("Butir contoh diganti dengan struktur pratinjau baru. Isi naskah dan komponen soal sebelum ditinjau.");
+  async function regenerateQuestion(item: AssessmentQuestion) {
+    if (regeneratingItemId) return;
+    if (!aiConsent) {
+      setEditorNotice("Centang persetujuan privasi AI terlebih dahulu sebelum membuat ulang butir.");
+      return;
+    }
+    if (!item.chapter.trim() || !item.indicator.trim() || !(item.points > 0)) {
+      setEditorNotice("Soal " + item.number + ": isi materi, indikator, dan skor lebih dari 0 sebelum dibuat ulang.");
+      return;
+    }
+    regenerateAbort.current?.abort();
+    const controller = new AbortController();
+    regenerateAbort.current = controller;
+    setRegeneratingItemId(item.id);
+    setEditorNotice("");
+    try {
+      const response = await fetch("/api/assesmen/regenerate-item", {
+        method: "POST",
+        headers: await assessmentRequestHeaders(),
+        credentials: "same-origin",
+        signal: controller.signal,
+        body: JSON.stringify({
+          assessment: assessmentPayload(input),
+          target: {
+            id: item.id,
+            number: item.number,
+            kind: item.kind,
+            chapter: item.chapter,
+            indicator: item.indicator,
+            points: item.points,
+            previousPrompt: item.prompt.slice(0, 4000),
+          },
+          consentAccepted: true,
+        }),
+      });
+      const data = await readApiJson<AssessmentRegenerateItemResponse>(response);
+      if (controller.signal.aborted) return;
+      const replacement = data.item;
+      if (!response.ok || !data.success || !replacement || !isValidQuestionList([replacement])) {
+        setEditorNotice("Soal " + item.number + " gagal dibuat ulang: " + (data.error || "HTTP " + response.status) + " Butir lama tetap utuh.");
+        return;
+      }
+      setItems((previous) => previous.map((current) => current.id === item.id
+        ? { ...replacement, id: item.id, number: current.number, reviewed: false }
+        : current));
+      setAssessmentStatus("NEEDS_REVIEW");
+      const providerLabel = data.provider ? PROVIDER_LABELS[data.provider] : "AI";
+      setEditorNotice("Soal " + item.number + " dibuat ulang oleh " + providerLabel + (data.model ? " (" + data.model + ")" : "") + ". Tinjau isinya sebelum menandai sudah ditinjau." + (data.warnings?.length ? " " + data.warnings.join(" ") : ""));
+    } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) return;
+      setEditorNotice("Soal " + item.number + " gagal dibuat ulang karena koneksi terputus. Butir lama tetap utuh.");
+    } finally {
+      if (regenerateAbort.current === controller) {
+        regenerateAbort.current = null;
+        setRegeneratingItemId(null);
+      }
+    }
   }
 
   function approveVersion() {
@@ -540,13 +561,13 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
     <div className="space-y-5">
       {step === 4 && <section className="space-y-5 rounded-2xl border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <StepTitle number="04" title="Generasi soal dan validasi" detail="Periksa ringkasan input. Tahap ini menyiapkan keluaran terstruktur yang akan dikonsumsi generator." />
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#f1dba9] bg-[#fef8e8] px-3 py-1.5 text-[11px] font-semibold text-[#765711]"><FileText size={13} />Pratinjau frontend</span>
+          <StepTitle number="04" title="Generasi soal dan validasi" detail="Periksa ringkasan input, berikan persetujuan, lalu minta AI menyusun draf soal, kunci, rubrik, dan kisi-kisi." />
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#c8d9d4] bg-[#f3f8f6] px-3 py-1.5 text-[11px] font-semibold text-[#246b5e]"><Sparkles size={13} />AI + RAG · Failover multi-LLM</span>
         </div>
 
-        <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]">
-          <AlertCircle size={17} className="mt-0.5 shrink-0" />
-          <p>Generator AI/backend belum terhubung. Tombol di bawah membuat contoh struktur lokal agar alur editor dapat ditinjau; tidak membuat soal faktual dan tidak mengirim sumber ke layanan luar. Teks bertanda [CONTOH] wajib diganti sebelum versi dapat disetujui.</p>
+        <div className="flex gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 text-xs leading-5 text-[#416b60]">
+          <Sparkles size={17} className="mt-0.5 shrink-0" />
+          <p>Server menyusun draf per kelompok maksimal 8 soal berdasarkan aturan asesmen dan {input.sourceMode === "manual" ? "materi serta indikator kisi-kisi yang Anda isi" : "potongan materi dari Modul/LKPD terpilih"}. Nomor, tipe, indikator, dan skor dikunci server sesuai kisi-kisi. Bila layanan utama sibuk, sistem otomatis beralih ke layanan cadangan. Paket besar bisa membutuhkan 20–60 detik.</p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -575,12 +596,15 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
           </ul>
         </div>
 
-        {generationError && <div role="alert" className="flex gap-3 rounded-xl border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]"><AlertCircle size={18} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Pratinjau gagal dibuat</p><p className="mt-1 text-xs leading-5">{generationError} Draf yang sebelumnya dibuka tetap tersimpan.</p></div></div>}
+        <AiConsent checked={aiConsent} disabled={generationStatus === "generating"} sourceMode={input.sourceMode} sourceCount={input.sources.length} onChange={setAiConsent} />
+
+        {generationError && <div role="alert" className="flex gap-3 rounded-xl border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]"><AlertCircle size={18} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Generasi AI gagal</p><p className="mt-1 text-xs leading-5">{generationError} Draf yang sebelumnya tersimpan tidak berubah; Anda dapat mencoba lagi.</p></div></div>}
         {items.length > 0 && generationStatus === "failed" && <button type="button" onClick={() => setStep(5)} className="rounded-lg border border-[#c8d9d4] px-3 py-2 text-xs font-semibold text-[#246b5e]">Buka draf tersimpan ({items.length} soal)</button>}
+        {items.length > 0 && generationStatus !== "generating" && <p className="text-[11px] leading-5 text-[#77736c]">Generasi ulang penuh akan mengganti {items.length} butir draf saat ini setelah berhasil. Versi yang sudah disetujui tetap ada di riwayat.</p>}
 
         <div className="flex flex-col-reverse justify-between gap-2 border-t border-[#ebe5db] pt-4 sm:flex-row">
           <button type="button" disabled={generationStatus === "generating"} onClick={onBackToBlueprint} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862] disabled:opacity-50"><ArrowLeft size={16} />Kembali ke kisi-kisi</button>
-          <button type="button" disabled={generationStatus === "generating" || !input.rows.length || !totalPlanned} onClick={startPreviewGeneration} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{generationStatus === "generating" ? "Menyiapkan pratinjau…" : items.length ? "Ulangi pratinjau soal" : "Mulai pratinjau generasi"}<ChevronRight size={16} /></button>
+          <button type="button" disabled={generationStatus === "generating" || !aiConsent || !input.rows.length || !totalPlanned} onClick={() => void startAiGeneration()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{generationStatus === "generating" ? "Menyusun soal dengan AI…" : items.length ? "Ulangi generasi AI" : "Mulai generasi AI"}<ChevronRight size={16} /></button>
         </div>
       </section>}
 
@@ -592,9 +616,12 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
         <div className="flex flex-col gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 sm:flex-row sm:items-start">
           <Save size={17} className="mt-0.5 shrink-0 text-[#246b5e]" />
-          <div className="text-xs leading-5 text-[#416b60]"><p className="font-semibold">Draf tersimpan di browser ini</p><p>Ini penyimpanan frontend lokal, belum tersinkron ke akun/server. Draf dan riwayat versi tetap dipertahankan jika pratinjau generasi gagal.</p></div>
+          <div className="text-xs leading-5 text-[#416b60]"><p className="font-semibold">Draf tersimpan di browser ini</p><p>Ini penyimpanan lokal, belum tersinkron ke akun/server. Draf dan riwayat versi tetap dipertahankan jika generasi AI gagal.</p></div>
         </div>
-        <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Editor ini masih memakai struktur contoh pratinjau frontend, bukan hasil AI/backend. Ganti seluruh teks [CONTOH] dan tinjau isi sebelum menyetujui.</p></div>
+        {items.length > 0 && hasPreviewPlaceholder(items)
+          ? <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Draf ini berasal dari pratinjau struktur lama bertanda [CONTOH]. Jalankan generasi AI di tahap 4 atau ganti seluruh teks [CONTOH] sebelum menyetujui.</p></div>
+          : lastGeneration && items.length > 0 && <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><div><p>Draf dihasilkan oleh AI ({PROVIDER_LABELS[lastGeneration.provider] || lastGeneration.provider}{lastGeneration.model ? " / " + lastGeneration.model : ""}) berbasis {lastGeneration.ragCount} rujukan RAG. Periksa setiap butir, kunci, rubrik, dan kutipan sumber sebelum menyetujui.</p>{lastGeneration.warnings && lastGeneration.warnings.length > 0 && <ul className="mt-1 space-y-0.5">{lastGeneration.warnings.map((warning, index) => <li key={index}>• {warning}</li>)}</ul>}</div></div>}
+        {items.length > 0 && !aiConsent && assessmentStatus !== "APPROVED" && <AiConsent compact checked={aiConsent} disabled={Boolean(regeneratingItemId)} sourceMode={input.sourceMode} sourceCount={input.sources.length} onChange={setAiConsent} />}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Summary label="Butir saat ini" value={items.length + " / " + totalPlanned} />
@@ -677,14 +704,14 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
               <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_150px]">
                 <div className="rounded-lg bg-[#faf8f4] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#77736c]">Referensi</p>{item.sourceReferences.length
-                  ? <ul className="mt-1 space-y-1 text-xs text-[#5c574d]">{item.sourceReferences.map((reference) => <li key={reference.id}>• {reference.kind}: {reference.title} · {reference.chapter}</li>)}</ul>
+                  ? <ul className="mt-1 space-y-1 text-xs text-[#5c574d]">{item.sourceReferences.map((reference) => <li key={reference.id}>• {reference.kind}: {reference.title} · {reference.chapter}{reference.excerpt && <blockquote className="mt-1 border-l-2 border-[#c8d9d4] pl-2 text-[11px] italic leading-5 text-[#6b6862]">“{reference.excerpt}”</blockquote>}</li>)}</ul>
                   : <p className="mt-1 text-xs text-[#5c574d]">Buat Sendiri · tanpa dokumen referensi</p>}</div>
                 <label className="block text-[11px] font-semibold text-[#5c574d]">Skor butir<input disabled={assessmentStatus === "APPROVED"} type="number" min={0} step={0.01} value={item.points} onChange={(event) => updateQuestion(item.id, { points: Number(event.target.value) || 0 })} className="mt-1 h-9 w-full rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" /></label>
               </div>
 
               <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#eee8de] pt-3">
-                <button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => regenerateQuestion(item)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#c8d9d4] px-3 text-[11px] font-semibold text-[#246b5e] disabled:opacity-40"><RefreshCw size={13} />Buat ulang butir</button>
-                <button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => removeQuestion(item.id)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#ead2cc] px-3 text-[11px] font-semibold text-[#9b5145] disabled:opacity-40"><Trash2 size={13} />Hapus butir</button>
+                <button type="button" disabled={assessmentStatus === "APPROVED" || Boolean(regeneratingItemId)} aria-busy={regeneratingItemId === item.id} onClick={() => void regenerateQuestion(item)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#c8d9d4] px-3 text-[11px] font-semibold text-[#246b5e] disabled:opacity-40"><RefreshCw size={13} className={regeneratingItemId === item.id ? "animate-spin" : undefined} />{regeneratingItemId === item.id ? "Membuat ulang…" : "Buat ulang butir"}</button>
+                <button type="button" disabled={assessmentStatus === "APPROVED" || regeneratingItemId === item.id} onClick={() => removeQuestion(item.id)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#ead2cc] px-3 text-[11px] font-semibold text-[#9b5145] disabled:opacity-40"><Trash2 size={13} />Hapus butir</button>
               </div>
             </article>)}
           </div>
@@ -743,6 +770,16 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
 function StepTitle({ number, title, detail }: { number: string; title: string; detail: string }) {
   return <div className="flex items-start gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e6f3f0] text-xs font-bold text-[#2a7d6e]">{number}</span><div><h2 className="text-xl font-semibold text-[#1a1917]">{title}</h2><p className="mt-1 text-xs leading-5 text-[#6b6862]">{detail}</p></div></div>;
+}
+function AiConsent({ checked, disabled, sourceMode, sourceCount, compact = false, onChange }: { checked: boolean; disabled?: boolean; sourceMode: AssessmentGenerationInput["sourceMode"]; sourceCount: number; compact?: boolean; onChange: (value: boolean) => void }) {
+  const what = sourceMode === "manual"
+    ? "identitas asesmen serta bab/materi dan indikator kisi-kisi yang Anda isi"
+    : "potongan materi dari " + sourceCount + " Modul/LKPD terpilih, identitas asesmen, serta kisi-kisi";
+  return <label className={"flex items-start gap-3 rounded-xl border p-4 " + (checked ? "border-[#b9d2ca] bg-[#f3f8f6]" : "border-[#e2dbd0] bg-[#faf8f4]")}>
+    <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2a7d6e]" />
+    <span><span className="flex items-center gap-1.5 text-sm font-semibold text-[#1a1917]"><ShieldCheck size={15} className="text-[#2a7d6e]" />{compact ? "Izinkan pengiriman ke layanan AI untuk Buat ulang butir" : "Persetujuan privasi AI"}</span>
+      <span className="mt-1 block text-xs leading-5 text-[#6b6862]">Saya setuju {what} dikirim ke layanan AI (Google Gemini, dengan cadangan Groq, NVIDIA, dan OpenRouter) hanya untuk menyusun draf ini. Modulin tidak memakai konten ini untuk melatih model, dan OpenRouter dikonfigurasi menolak penyedia yang mengumpulkan data. Seluruh keluaran berstatus draf yang wajib saya tinjau sebelum disetujui.</span></span>
+  </label>;
 }
 function Summary({ label, value }: { label: string; value: string }) {
   return <div className="rounded-lg border border-[#e2dbd0] bg-[#faf8f4] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#77736c]">{label}</p><p className="mt-1 text-xs font-bold text-[#1a1917]">{value}</p></div>;

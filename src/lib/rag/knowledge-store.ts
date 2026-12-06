@@ -21,9 +21,14 @@ const CATEGORY_MAP: Record<string, KnowledgeChunk["category"]> = {
  * Memecah konten markdown menjadi chunk-chunk logis berdasarkan heading (## dan ###)
  * Menangani baris CRLF Windows maupun LF Unix secara sempurna.
  */
-function parseMarkdownToChunks(filename: string, content: string): KnowledgeChunk[] {
+function parseMarkdownToChunks(
+  filename: string,
+  content: string,
+  options: { category?: KnowledgeChunk["category"]; sourceDoc?: string } = {}
+): KnowledgeChunk[] {
   const chunks: KnowledgeChunk[] = [];
-  const category = CATEGORY_MAP[filename] || "general";
+  const category = options.category || CATEGORY_MAP[filename] || "general";
+  const sourceDoc = options.sourceDoc || filename;
   const lines = content.split(/\r?\n/);
 
   let currentTitle = filename.replace(".md", "");
@@ -44,8 +49,8 @@ function parseMarkdownToChunks(filename: string, content: string): KnowledgeChun
       const uniqueKeywords = Array.from(new Set(words)).slice(0, 50);
 
       chunks.push({
-        id: `${filename}-${chunkIndex++}`,
-        sourceDoc: filename,
+        id: `${sourceDoc}-${chunkIndex++}`,
+        sourceDoc,
         title: currentTitle,
         headingLevel: currentLevel,
         content: rawContent,
@@ -70,6 +75,33 @@ function parseMarkdownToChunks(filename: string, content: string): KnowledgeChun
   flush();
 
   return chunks;
+}
+
+/**
+ * Dokumen aturan/spesifikasi Generator Asesmen yang boleh diindeks.
+ * TASKS.md, TEST_PLAN.md, dan rencana implementasi sengaja tidak diindeks
+ * agar konteks AI fokus pada aturan produk dan desain.
+ */
+const ASSESMEN_RULE_FILES = new Set([
+  "PLAN.md",
+  "PRD.md",
+  "SYSTEM_DESIGN.md",
+  "SCHEMA.md",
+  "USERFLOW.md",
+  "README.md",
+  "acuan_template.md",
+]);
+
+/**
+ * `acuan_template.md` berisi 50 contoh soal PABP. Hanya bagian catatan
+ * keputusan template yang diindeks agar contoh soal tidak bocor ke mapel lain.
+ */
+const ACUAN_TEMPLATE_SECTION = /^##\s+Catatan Konversi dan Keputusan Template\s*$/m;
+
+function selectAssesmenContent(file: string, content: string): string {
+  if (file !== "acuan_template.md") return content;
+  const match = ACUAN_TEMPLATE_SECTION.exec(content);
+  return match ? content.slice(match.index) : "";
 }
 
 /**
@@ -103,6 +135,33 @@ export async function loadKnowledgeBase(): Promise<KnowledgeChunk[]> {
     }
   } catch (err) {
     console.error("Error reading markdown directory for RAG:", err);
+  }
+
+  try {
+    const assesmenDir = path.join(markdownDir, "assesmen");
+    if (fs.existsSync(/*turbopackIgnore: true*/ assesmenDir)) {
+      const files = fs
+        .readdirSync(/*turbopackIgnore: true*/ assesmenDir)
+        .filter((f) => ASSESMEN_RULE_FILES.has(f))
+        .sort();
+
+      for (const file of files) {
+        const fullPath = path.join(assesmenDir, file);
+        const fileContent = selectAssesmenContent(
+          file,
+          fs.readFileSync(/*turbopackIgnore: true*/ fullPath, "utf-8")
+        );
+        if (!fileContent.trim()) continue;
+        chunks.push(
+          ...parseMarkdownToChunks(file, fileContent, {
+            category: "assesmen",
+            sourceDoc: `assesmen/${file}`,
+          })
+        );
+      }
+    }
+  } catch (err) {
+    console.error("Error reading markdown/assesmen directory for RAG:", err);
   }
 
   cachedChunks = chunks;
