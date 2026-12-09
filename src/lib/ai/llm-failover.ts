@@ -642,6 +642,9 @@ export async function callAssessmentLlmWithFailover<T>(
           break;
         }
         timeoutMs = Math.min(timeoutMsPerAttempt, usable);
+        // Bila sesudah percobaan ini tidak akan tersisa cukup waktu untuk model lain di
+        // provider ini, berikan seluruh waktu yang boleh dipakai daripada memotongnya sia-sia.
+        if (usable - timeoutMs < MIN_ATTEMPT_MS) timeoutMs = usable;
       }
       const startedAt = now();
       // Panggilan pertama + repair pass (+ ulang tanpa JSON mode) berbagi satu anggaran,

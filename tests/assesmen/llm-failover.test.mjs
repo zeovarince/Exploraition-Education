@@ -620,3 +620,37 @@ test("Gemini gagal cepat lalu model berikutnya hang -> timeout dipotong agar cad
   assert.ok(groqStartedAt - startedAt <= 35_000, `Groq baru dicoba di detik ${(groqStartedAt - startedAt) / 1000}`);
   assert.ok(deadlineAt - groqStartedAt >= 17_000, "cadangan waktu untuk Groq minimal ±18 dtk");
 });
+
+test("hanya Gemini: model pertama timeout -> model kedua mendapat seluruh sisa waktu (bukan dipotong 25 dtk)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 3_000_000 });
+  const startedAt = Date.now();
+  const deadlineAt = startedAt + 52_000;
+  const calls = [];
+  const callGemini = ({ model, signal }) => {
+    calls.push(model);
+    return new Promise((resolve, reject) => {
+      // Model pertama hang; model kedua butuh 26 dtk (lebih dari 25 dtk per percobaan).
+      const timer = model === "gemini-3.8-flash" ? setTimeout(() => resolve({ text: '{"ok":true}' }), 26_000) : null;
+      signal.addEventListener("abort", () => {
+        if (timer) clearTimeout(timer);
+        reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+      }, { once: true });
+    });
+  };
+  let settled = false;
+  const promise = callAssessmentLlmWithFailover(
+    baseOptions({ timeoutMsPerAttempt: 25_000, deadlineAt }),
+    { env: { GEMINI_API_KEY: "g" }, callGemini }
+  ).finally(() => {
+    settled = true;
+  });
+  for (let second = 0; second < 60 && !settled; second += 1) {
+    t.mock.timers.tick(1_000);
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  }
+  const result = await promise;
+  assert.equal(result.provider, "gemini");
+  assert.equal(result.model, "gemini-3.8-flash");
+  assert.deepEqual(calls, ["gemini-3.5-flash", "gemini-3.8-flash"]);
+  assert.ok(Date.now() <= deadlineAt, "tetap selesai sebelum deadline");
+});
