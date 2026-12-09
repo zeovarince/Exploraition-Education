@@ -203,6 +203,51 @@ test("naskah ganda lintas batch dibuat ulang otomatis", async () => {
   assert.equal(result.items[8].number, 9);
 });
 
+test("perbaikan naskah ganda gagal → paket tetap utuh dengan peringatan, bukan error", async () => {
+  const input = request({
+    counts: { pg: 9, pg_kompleks: 0, menjodohkan: 0, esai: 0 },
+    rows: rows([["Ekosistem", "Menjelaskan komponen", { pg: 9 }]]),
+  });
+  const result = await generator.generateAssessmentPackage(input, {
+    deps: {
+      env: { GEMINI_API_KEY: "g" },
+      callGemini: async ({ userPrompt }) => {
+        if (/BUAT ULANG BUTIR/.test(userPrompt)) throw Object.assign(new Error("quota"), { status: 429 });
+        const items = itemsFromPrompt(userPrompt);
+        if (items.length === 1) items[0].prompt = "Soal 1: berdasarkan materi Ekosistem, Menjelaskan komponen?";
+        return { text: JSON.stringify({ items }) };
+      },
+    },
+  });
+  assert.equal(result.items.length, 9);
+  assert.deepEqual(result.items.map((i) => i.number), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.ok(result.warnings.some((w) => /Soal 9 mirip soal 1/.test(w)), JSON.stringify(result.warnings));
+  assert.ok(result.attempts.some((a) => a.status === "error"), "percobaan gagal tetap tercatat");
+});
+
+test("waktu hampir habis → naskah ganda tidak diperbaiki, cukup diberi peringatan", async () => {
+  const input = request({
+    counts: { pg: 9, pg_kompleks: 0, menjodohkan: 0, esai: 0 },
+    rows: rows([["Ekosistem", "Menjelaskan komponen", { pg: 9 }]]),
+  });
+  let singleCalls = 0;
+  const result = await generator.generateAssessmentPackage(input, {
+    deadlineAt: Date.now() + 5000,
+    deps: {
+      env: { GEMINI_API_KEY: "g" },
+      callGemini: async ({ userPrompt }) => {
+        if (/BUAT ULANG BUTIR/.test(userPrompt)) singleCalls += 1;
+        const items = itemsFromPrompt(userPrompt);
+        if (items.length === 1) items[0].prompt = "Soal 1: berdasarkan materi Ekosistem, Menjelaskan komponen?";
+        return { text: JSON.stringify({ items }) };
+      },
+    },
+  });
+  assert.equal(singleCalls, 0);
+  assert.equal(result.items.length, 9);
+  assert.ok(result.warnings.some((w) => /mirip/.test(w)));
+});
+
 test("4. regenerateAssessmentItem mengganti 1 butir dengan id, nomor, tipe, dan skor tetap", async () => {
   const { consentAccepted, ...assessment } = request();
   void consentAccepted;
@@ -277,4 +322,12 @@ test("regenerasi menolak naskah identik dengan naskah lama", async () => {
     }),
     (error) => error.name === "AssessmentFailoverError" && error.statusCode === 502
   );
+});
+
+test("konkurensi batch default 2 dan dapat diatur lewat ASSESMEN_BATCH_CONCURRENCY (1..4)", () => {
+  assert.equal(generator.getAssessmentBatchConcurrency({}), 2);
+  assert.equal(generator.getAssessmentBatchConcurrency({ ASSESMEN_BATCH_CONCURRENCY: "1" }), 1);
+  assert.equal(generator.getAssessmentBatchConcurrency({ ASSESMEN_BATCH_CONCURRENCY: "4" }), 4);
+  assert.equal(generator.getAssessmentBatchConcurrency({ ASSESMEN_BATCH_CONCURRENCY: "0" }), 2);
+  assert.equal(generator.getAssessmentBatchConcurrency({ ASSESMEN_BATCH_CONCURRENCY: "10" }), 2);
 });

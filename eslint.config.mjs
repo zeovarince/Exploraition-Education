@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Proyek video Remotion punya toolchain sendiri
+    "remotion/**",
   ]),
 ]);
 

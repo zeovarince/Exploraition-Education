@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { importTs } from "./helpers/load-ts.mjs";
 
 const failover = await importTs("src/lib/ai/llm-failover.ts");
-const { callAssessmentLlmWithFailover, AssessmentFailoverError, getConfiguredProviders } = failover;
+const {
+  callAssessmentLlmWithFailover,
+  AssessmentFailoverError,
+  getConfiguredProviders,
+  resetFailoverCooldowns,
+  resolveFoundryChatUrl,
+} = failover;
 
 const ALL_KEYS = {
   GEMINI_API_KEY: "test-gemini",
@@ -78,9 +84,9 @@ test("model Gemini memakai GEMINI_ASSESMEN_MODEL lalu chain eksisting tanpa dupl
   const providers = getConfiguredProviders({ ...ALL_KEYS, GEMINI_ASSESMEN_MODEL: "gemini-3.8-flash" });
   assert.deepEqual(providers[0].models, ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest"]);
   assert.deepEqual(providers.map((p) => p.provider), ["gemini", "groq", "nvidia", "openrouter"]);
-  assert.deepEqual(providers[1].models, ["llama-3.3-70b-versatile"]);
-  assert.deepEqual(providers[2].models, ["meta/llama-3.3-70b-instruct"]);
-  assert.deepEqual(providers[3].models, ["baidu/ernie-5.5-flash-preview:free", "google/gemma-4-31b-it:free", "stealth/tinsel-alpha"]);
+  assert.deepEqual(providers[1].models, ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]);
+  assert.deepEqual(providers[2].models, ["minimaxai/minimax-m3.1-flash"]);
+  assert.deepEqual(providers[3].models, ["meta/muse-ember-1.1:free", "recursive/flint-v1.1:free", "openrouter/free"]);
   const placeholders = getConfiguredProviders({ GROQ_API_KEY: "your_groq_api_key_here", NVIDIA_API_KEY: "your_nvidia_api_key_here" });
   assert.equal(placeholders[1].configured, false);
   assert.equal(placeholders[2].configured, false);
@@ -114,7 +120,7 @@ test("3. Gemini 429 di semua model -> failover ke NVIDIA -> sukses", async () =>
   });
   assert.deepEqual(geminiModels, ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest"]);
   assert.equal(result.provider, "nvidia");
-  assert.equal(result.model, "meta/llama-3.3-70b-instruct");
+  assert.equal(result.model, "minimaxai/minimax-m3.1-flash");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://integrate.api.nvidia.com/v1/chat/completions");
   assert.deepEqual(calls[0].body.response_format, { type: "json_object" });
@@ -196,7 +202,7 @@ test("6. OpenRouter selalu deny data_collection dan tidak melonggarkan saat 404"
   );
   // Satu percobaan per model rantai; tidak ada yang dikirim ulang dengan allow.
   assert.equal(calls.length, 3);
-  assert.deepEqual(calls.map((c) => c.body.model), ["baidu/ernie-5.5-flash-preview:free", "google/gemma-4-31b-it:free", "stealth/tinsel-alpha"]);
+  assert.deepEqual(calls.map((c) => c.body.model), ["meta/muse-ember-1.1:free", "recursive/flint-v1.1:free", "openrouter/free"]);
   assert.ok(calls.every((c) => c.body.provider.data_collection === "deny"));
 
   const allowed = recordingFetch(() => chatCompletion('{"ok":true}'));
@@ -265,7 +271,7 @@ test("NVIDIA 400 apa pun saat JSON mode -> retry 1x tanpa response_format, tanpa
   );
   const result = await callAssessmentLlmWithFailover(baseOptions(), { env: { NVIDIA_API_KEY: "n" }, fetchImpl });
   assert.equal(result.provider, "nvidia");
-  assert.equal(result.model, "meta/llama-3.3-70b-instruct");
+  assert.equal(result.model, "minimaxai/minimax-m3.1-flash");
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url, "https://integrate.api.nvidia.com/v1/chat/completions");
   assert.equal(calls[0].headers.Authorization, "Bearer n");
@@ -289,7 +295,7 @@ test("Groq: Gemini 503 -> Groq sukses dengan URL, model, dan header yang benar",
     fetchImpl,
   });
   assert.equal(result.provider, "groq");
-  assert.equal(result.model, "llama-3.3-70b-versatile");
+  assert.equal(result.model, "openai/gpt-oss-120b");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://api.groq.com/openai/v1/chat/completions");
   assert.equal(calls[0].headers.Authorization, "Bearer test-groq");
@@ -310,9 +316,16 @@ test("urutan 4 provider: Gemini 429 -> Groq 429 -> NVIDIA 503 -> OpenRouter suks
     fetchImpl,
   });
   assert.equal(result.provider, "openrouter");
-  assert.deepEqual(calls.map((c) => new URL(c.url).hostname), ["api.groq.com", "integrate.api.nvidia.com", "openrouter.ai"]);
+  assert.deepEqual(calls.map((c) => new URL(c.url).hostname), [
+    "api.groq.com", "api.groq.com", "api.groq.com",
+    "integrate.api.nvidia.com",
+    "openrouter.ai",
+  ]);
   assert.deepEqual(result.attempts.map((a) => [a.provider, a.status]), [
-    ["gemini", "error"], ["gemini", "error"], ["gemini", "error"], ["groq", "error"], ["nvidia", "error"], ["openrouter", "ok"],
+    ["gemini", "error"], ["gemini", "error"], ["gemini", "error"],
+    ["groq", "error"], ["groq", "error"], ["groq", "error"],
+    ["nvidia", "error"],
+    ["openrouter", "ok"],
   ]);
 });
 
@@ -336,20 +349,45 @@ test("provider terakhir yang terkonfigurasi memakai sisa waktu penuh, bukan bata
   assert.match(nvidia.reason, /timeout/);
 });
 
-test("OpenRouter 3 model: ERNIE rate limit, Gemma JSON rusak 2x, Tinsel sukses", async () => {
+test("repair pass berbagi anggaran waktu percobaan yang sama (tidak mendapat timeout baru)", async () => {
+  const fetchImpl = (url, init) => {
+    const body = JSON.parse(init.body);
+    if (String(url).includes("openrouter")) return Promise.resolve(chatCompletion('{"ok":true}'));
+    const isRepair = body.messages.some((m) => String(m.content).startsWith("REPAIR::"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(chatCompletion(isRepair ? '{"ok":true}' : "bukan json")), 200);
+      init.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+      });
+    });
+  };
+  // Anggaran NVIDIA 300 ms: panggilan pertama 200 ms, repair 200 ms -> total 400 ms harus terpotong.
+  const result = await callAssessmentLlmWithFailover(
+    baseOptions({ timeoutMsPerAttempt: 300, deadlineAt: Date.now() + 10000 }),
+    { env: { NVIDIA_API_KEY: "n", NVIDIA_MODEL: "nvidia/nemotron-3.5-super-vl-120b-a12b", OPENROUTER_API_KEY: "o" }, fetchImpl }
+  );
+  assert.equal(result.provider, "openrouter");
+  const nvidia = result.attempts.find((a) => a.provider === "nvidia");
+  assert.equal(nvidia.status, "error");
+  assert.match(nvidia.reason, /timeout/);
+  assert.ok(nvidia.latencyMs < 380, `latensi NVIDIA ${nvidia.latencyMs} ms melewati anggaran percobaan`);
+});
+
+test("OpenRouter 3 model aktif: Muse rate limit, Flint JSON rusak 2x, openrouter/free sukses", async () => {
   const { calls, fetchImpl } = recordingFetch(({ body }) => {
-    if (body.model === "baidu/ernie-5.5-flash-preview:free") return jsonResponse(429, { error: { message: "rate limited" } });
-    if (body.model === "google/gemma-4-31b-it:free") return chatCompletion("bukan json");
+    if (body.model === "meta/muse-ember-1.1:free") return jsonResponse(429, { error: { message: "rate limited" } });
+    if (body.model === "recursive/flint-v1.1:free") return chatCompletion("bukan json");
     return chatCompletion('{"ok":true}');
   });
   const result = await callAssessmentLlmWithFailover(baseOptions(), { env: { OPENROUTER_API_KEY: "o" }, fetchImpl });
   assert.equal(result.provider, "openrouter");
-  assert.equal(result.model, "stealth/tinsel-alpha");
+  assert.equal(result.model, "openrouter/free");
   assert.deepEqual(calls.map((c) => c.body.model), [
-    "baidu/ernie-5.5-flash-preview:free",
-    "google/gemma-4-31b-it:free",
-    "google/gemma-4-31b-it:free",
-    "stealth/tinsel-alpha",
+    "meta/muse-ember-1.1:free",
+    "recursive/flint-v1.1:free",
+    "recursive/flint-v1.1:free",
+    "openrouter/free",
   ]);
   assert.deepEqual(result.attempts.filter((a) => a.provider === "openrouter").map((a) => a.status), ["error", "schema_failed", "ok"]);
 });
@@ -363,6 +401,138 @@ test("OpenRouter 401 menghentikan seluruh rantai model (key ditolak)", async () 
 test("OPENROUTER_MODELS menimpa rantai; OPENROUTER_MODEL didahulukan tanpa duplikat", () => {
   const custom = getConfiguredProviders({ OPENROUTER_API_KEY: "o", OPENROUTER_MODELS: " a/x:free , b/y:free ,a/x:free" });
   assert.deepEqual(custom[3].models, ["a/x:free", "b/y:free"]);
-  const single = getConfiguredProviders({ OPENROUTER_API_KEY: "o", OPENROUTER_MODEL: "openrouter/free" });
-  assert.deepEqual(single[3].models, ["openrouter/free", "baidu/ernie-5.5-flash-preview:free", "google/gemma-4-31b-it:free", "stealth/tinsel-alpha"]);
+  const single = getConfiguredProviders({ OPENROUTER_API_KEY: "o", OPENROUTER_MODEL: "google/gemma-4-31b-it:free" });
+  assert.deepEqual(single[3].models, ["google/gemma-4-31b-it:free", "meta/muse-ember-1.1:free", "recursive/flint-v1.1:free", "openrouter/free"]);
+});
+
+test("GROQ_MODELS dan NVIDIA_MODELS mendukung rantai banyak model", () => {
+  const providers = getConfiguredProviders({
+    GROQ_API_KEY: "g",
+    GROQ_MODELS: "openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-120b",
+    NVIDIA_API_KEY: "n",
+    NVIDIA_MODELS: "meta/llama-3.3-70b-instruct, deepseek-ai/deepseek-v3.1",
+  });
+  assert.deepEqual(providers[1].models, ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
+  assert.deepEqual(providers[2].models, ["meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-v3.1"]);
+});
+
+test("Microsoft Foundry opsional: tidak muncul tanpa env, aktif sebelum OpenRouter saat dikonfigurasi", async () => {
+  assert.equal(resolveFoundryChatUrl("https://demo.services.ai.azure.com"), "https://demo.services.ai.azure.com/models/chat/completions");
+  assert.equal(resolveFoundryChatUrl("https://demo.services.ai.azure.com/openai/v1"), "https://demo.services.ai.azure.com/openai/v1/chat/completions");
+  assert.equal(
+    resolveFoundryChatUrl("https://demo.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21"),
+    "https://demo.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21"
+  );
+
+  const env = {
+    GEMINI_API_KEY: "test-gemini",
+    AZURE_FOUNDRY_ENDPOINT: "https://modulin.services.ai.azure.com",
+    AZURE_FOUNDRY_API_KEY: "test-foundry-key",
+    AZURE_FOUNDRY_MODEL: "gpt-4o-mini",
+    OPENROUTER_API_KEY: "test-openrouter",
+  };
+  assert.deepEqual(getConfiguredProviders(env).map((p) => p.provider), ["gemini", "groq", "nvidia", "foundry", "openrouter"]);
+
+  const { calls, fetchImpl } = recordingFetch(() => chatCompletion('{"ok":true}'));
+  const result = await callAssessmentLlmWithFailover(baseOptions(), {
+    env,
+    callGemini: async () => {
+      throw httpError(429);
+    },
+    fetchImpl,
+  });
+  assert.equal(result.provider, "foundry");
+  assert.equal(result.model, "gpt-4o-mini");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://modulin.services.ai.azure.com/models/chat/completions");
+  assert.equal(calls[0].headers["api-key"], "test-foundry-key");
+  assert.equal(calls[0].headers.Authorization, undefined);
+});
+
+test("cooldown fail-open: 429 melewati model yang jeda saat ada kandidat sehat, namun tetap dicoba bila semua jeda", async () => {
+  resetFailoverCooldowns();
+  let clock = 1_000_000;
+  const env = {
+    GROQ_API_KEY: "cool-groq",
+    GROQ_MODELS: "openai/gpt-oss-120b",
+    NVIDIA_API_KEY: "cool-nvidia",
+    NVIDIA_MODEL: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  };
+
+  // Request 1: Groq 429 dengan Retry-After 20 detik -> NVIDIA sukses.
+  const req1 = recordingFetch(({ url }) =>
+    url.includes("groq")
+      ? new Response(JSON.stringify({ error: { message: "rate limit" } }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "20" },
+        })
+      : chatCompletion('{"ok":true}')
+  );
+  const first = await callAssessmentLlmWithFailover(baseOptions(), {
+    env,
+    fetchImpl: req1.fetchImpl,
+    useCooldown: true,
+    now: () => clock,
+  });
+  assert.equal(first.provider, "nvidia");
+  assert.equal(req1.calls.length, 2);
+
+  // Request 2 (5 detik kemudian): Groq dilewati instan karena jeda 429, langsung ke NVIDIA.
+  clock += 5_000;
+  const req2 = recordingFetch(() => chatCompletion('{"ok":true}'));
+  const second = await callAssessmentLlmWithFailover(baseOptions(), {
+    env,
+    fetchImpl: req2.fetchImpl,
+    useCooldown: true,
+    now: () => clock,
+  });
+  assert.equal(second.provider, "nvidia");
+  assert.equal(req2.calls.length, 1);
+  assert.ok(req2.calls[0].url.includes("nvidia"));
+  assert.match(second.attempts.find((a) => a.provider === "groq").reason, /jeda sementara/);
+
+  // Request 3 (NVIDIA juga 429 -> semua kandidat masuk jeda): request berikutnya harus fail-open tetap mencoba!
+  const req3 = recordingFetch(() => jsonResponse(429, { error: { message: "limit" } }));
+  await assert.rejects(() =>
+    callAssessmentLlmWithFailover(baseOptions(), { env, fetchImpl: req3.fetchImpl, useCooldown: true, now: () => clock })
+  );
+
+  clock += 1_000;
+  const req4 = recordingFetch(() => chatCompletion('{"ok":true}'));
+  const recovered = await callAssessmentLlmWithFailover(baseOptions(), {
+    env,
+    fetchImpl: req4.fetchImpl,
+    useCooldown: true,
+    now: () => clock,
+  });
+  assert.equal(recovered.provider, "groq");
+  assert.equal(req4.calls.length, 1);
+  resetFailoverCooldowns();
+});
+
+test("responseMode text tidak mengirim responseMimeType/response_format", async () => {
+  const geminiArgs = [];
+  const { calls, fetchImpl } = recordingFetch(() => chatCompletion("Jawaban teks markdown."));
+  const result = await callAssessmentLlmWithFailover(
+    {
+      systemInstruction: "SYS",
+      userPrompt: "Halo",
+      responseMode: "text",
+      purposeTitle: "Modulin RAG Assistant",
+      validateOutput: (raw) => (raw ? { ok: true, data: raw } : { ok: false, issues: ["kosong"] }),
+    },
+    {
+      env: { GEMINI_API_KEY: "g", OPENROUTER_API_KEY: "o" },
+      callGemini: async (args) => {
+        geminiArgs.push(args);
+        throw httpError(429);
+      },
+      fetchImpl,
+    }
+  );
+  assert.equal(geminiArgs[0].responseMimeType, undefined);
+  assert.equal(result.provider, "openrouter");
+  assert.equal(result.data, "Jawaban teks markdown.");
+  assert.equal(calls[0].body.response_format, undefined);
+  assert.equal(calls[0].headers["X-Title"], "Modulin RAG Assistant");
 });

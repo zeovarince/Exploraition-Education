@@ -36,7 +36,37 @@ export const ASSESSMENT_SECTION_TARGET: Record<AssessmentAccessKind, string> = {
 };
 export const MAX_IN_FLIGHT_PER_USER = 2;
 
+export function getAssessmentMaxInFlight(env: Record<string, string | undefined> = process.env): number {
+  const raw = Number(env.ASSESMEN_MAX_IN_FLIGHT_PER_USER);
+  if (Number.isInteger(raw) && raw >= 1 && raw <= 20) return raw;
+  return MAX_IN_FLIGHT_PER_USER;
+}
+
 const inFlight = new Map<string, number>();
+/** Cadangan per instance bila log Supabase tidak terbaca (mis. service key belum disetel). */
+const localUsage = new Map<string, number[]>();
+
+function recentLocalUsage(key: string, sinceMs: number): number[] {
+  const recent = (localUsage.get(key) ?? []).filter((at) => at > sinceMs);
+  if (recent.length) localUsage.set(key, recent);
+  else localUsage.delete(key);
+  return recent;
+}
+
+function rateLimited(kind: AssessmentAccessKind, limit: number, oldestMs: number, nowMs: number): AssessmentAccessResult {
+  const retryAfterSec = Number.isFinite(oldestMs)
+    ? Math.max(60, Math.ceil((oldestMs + WINDOW_MS - nowMs) / 1000))
+    : 3600;
+  const minutes = Math.ceil(retryAfterSec / 60);
+  return {
+    ok: false,
+    status: 429,
+    retryAfterSec,
+    error: kind === "full"
+      ? `Batas ${limit} generasi paket per jam tercapai. Coba lagi dalam ±${minutes} menit.`
+      : `Batas ${limit} buat ulang butir per jam tercapai. Coba lagi dalam ±${minutes} menit.`,
+  };
+}
 
 export function getAssessmentRateLimit(kind: AssessmentAccessKind, env: Record<string, string | undefined> = process.env): number {
   const raw = Number(env[LIMIT_ENV[kind]]);
@@ -63,9 +93,9 @@ async function defaultCountRecentUsage(userId: string, sectionTarget: string, si
   return { count: count ?? 0, oldestAt: (data?.[0] as { created_at?: string } | undefined)?.created_at ?? null };
 }
 
-function acquireSlot(key: string): (() => void) | null {
+function acquireSlot(key: string, maxInFlight: number): (() => void) | null {
   const current = inFlight.get(key) ?? 0;
-  if (current >= MAX_IN_FLIGHT_PER_USER) return null;
+  if (current >= maxInFlight) return null;
   inFlight.set(key, current + 1);
   let released = false;
   return () => {
@@ -101,6 +131,8 @@ export async function authorizeAssessmentRequest(
 
   const limit = getAssessmentRateLimit(kind, env);
   const nowMs = now();
+  const key = `${kind}:${userId}`;
+  const local = recentLocalUsage(key, nowMs - WINDOW_MS);
   try {
     const usage = await (deps.countRecentUsage ?? defaultCountRecentUsage)(
       userId,
@@ -108,26 +140,16 @@ export async function authorizeAssessmentRequest(
       new Date(nowMs - WINDOW_MS).toISOString()
     );
     if (usage.count >= limit) {
-      const oldest = usage.oldestAt ? Date.parse(usage.oldestAt) : NaN;
-      const retryAfterSec = Number.isFinite(oldest)
-        ? Math.max(60, Math.ceil((oldest + WINDOW_MS - nowMs) / 1000))
-        : 3600;
-      const minutes = Math.ceil(retryAfterSec / 60);
-      return {
-        ok: false,
-        status: 429,
-        retryAfterSec,
-        error: kind === "full"
-          ? `Batas ${limit} generasi paket per jam tercapai. Coba lagi dalam ±${minutes} menit.`
-          : `Batas ${limit} buat ulang butir per jam tercapai. Coba lagi dalam ±${minutes} menit.`,
-      };
+      return rateLimited(kind, limit, usage.oldestAt ? Date.parse(usage.oldestAt) : NaN, nowMs);
     }
   } catch (error) {
     // Gagal membaca log tidak boleh mematikan fitur; pengguna tetap wajib login.
-    console.warn("[Asesmen] Rate limit dilewati, log tidak terbaca:", error instanceof Error ? error.name : "unknown");
+    // Batas tetap ditegakkan dengan hitungan lokal per instance.
+    console.warn("[Asesmen] Log rate limit tidak terbaca, memakai hitungan lokal:", error instanceof Error ? error.name : "unknown");
+    if (local.length >= limit) return rateLimited(kind, limit, local[0], nowMs);
   }
 
-  const release = acquireSlot(`${kind}:${userId}`);
+  const release = acquireSlot(key, getAssessmentMaxInFlight(env));
   if (!release) {
     return {
       ok: false,
@@ -136,10 +158,12 @@ export async function authorizeAssessmentRequest(
       error: "Masih ada generasi yang berjalan untuk akun ini. Tunggu hingga selesai lalu coba lagi.",
     };
   }
+  localUsage.set(key, [...local, nowMs]);
   return { ok: true, userId, release };
 }
 
 /** Hanya untuk tes. */
 export function resetAssessmentInFlight(): void {
   inFlight.clear();
+  localUsage.clear();
 }

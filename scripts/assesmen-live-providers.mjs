@@ -5,7 +5,7 @@
  *
  *   node scripts/assesmen-live-providers.mjs            # tiap provider sendiri + rantai failover + PABP
  *   node scripts/assesmen-live-providers.mjs --big      # tambah paket 50 soal (ukur waktu vs budget 55 dtk)
- *   node scripts/assesmen-live-providers.mjs --only=groq   (gemini | groq | nvidia | openrouter)
+ *   node scripts/assesmen-live-providers.mjs --only=groq   (gemini | groq | nvidia | foundry | openrouter)
  *
  * Hanya mencetak ringkasan (provider, model, durasi, jumlah butir, status percobaan).
  * Naskah soal, kunci jawaban, dan nilai kunci API tidak pernah dicetak.
@@ -26,16 +26,29 @@ const schema = await jiti.import(path.join(root, "src/lib/assesmen/ai-schema.ts"
 const generator = await jiti.import(path.join(root, "src/lib/assesmen/generator.ts"));
 const failover = await jiti.import(path.join(root, "src/lib/ai/llm-failover.ts"));
 
-const KEY_BY_PROVIDER = { gemini: "GEMINI_API_KEY", groq: "GROQ_API_KEY", nvidia: "NVIDIA_API_KEY", openrouter: "OPENROUTER_API_KEY" };
+const KEY_BY_PROVIDER = {
+  gemini: "GEMINI_API_KEY",
+  groq: "GROQ_API_KEY",
+  nvidia: "NVIDIA_API_KEY",
+  foundry: "AZURE_FOUNDRY_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+};
 const SHARED_ENV = [
-  "GEMINI_ASSESMEN_MODEL", "GROQ_MODEL", "NVIDIA_MODEL", "OPENROUTER_MODEL", "OPENROUTER_MODELS", "OPENROUTER_DATA_COLLECTION", "AUTH_URL", "NEXTAUTH_URL",
+  "GEMINI_ASSESMEN_MODEL", "GROQ_MODEL", "GROQ_MODELS", "NVIDIA_MODEL", "NVIDIA_MODELS",
+  "AZURE_FOUNDRY_MODEL", "AZURE_FOUNDRY_MODELS",
+  "OPENROUTER_MODEL", "OPENROUTER_MODELS", "OPENROUTER_DATA_COLLECTION", "AUTH_URL", "NEXTAUTH_URL",
 ];
 const zero = { pg: 0, pg_kompleks: 0, menjodohkan: 0, esai: 0 };
 
 function envFor(providers) {
   const env = {};
   for (const name of SHARED_ENV) if (process.env[name]) env[name] = process.env[name];
-  for (const provider of providers) env[KEY_BY_PROVIDER[provider]] = process.env[KEY_BY_PROVIDER[provider]];
+  for (const provider of providers) {
+    env[KEY_BY_PROVIDER[provider]] = process.env[KEY_BY_PROVIDER[provider]];
+    if (provider === "foundry" && process.env.AZURE_FOUNDRY_ENDPOINT) {
+      env.AZURE_FOUNDRY_ENDPOINT = process.env.AZURE_FOUNDRY_ENDPOINT;
+    }
+  }
   return env;
 }
 
@@ -122,7 +135,7 @@ if (!configured.length) {
 }
 
 const fourKinds = { pg: 2, pg_kompleks: 1, menjodohkan: 1, esai: 1 };
-for (const provider of ["gemini", "groq", "nvidia", "openrouter"]) {
+for (const provider of ["gemini", "groq", "nvidia", "foundry", "openrouter"]) {
   if (only && only !== provider) continue;
   if (!configured.includes(provider)) {
     console.log(`SKIP  ${provider} — kunci tidak ada`);

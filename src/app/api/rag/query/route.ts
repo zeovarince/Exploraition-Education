@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { querySAASAssistant } from "@/lib/rag/generator";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -13,16 +16,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await querySAASAssistant(query, category);
+    const result = await querySAASAssistant(query, category, { signal: req.signal });
 
     return NextResponse.json({
       success: true,
       data: result,
     });
-  } catch (error: any) {
-    console.error("API /api/rag/query error:", error);
+  } catch (error: unknown) {
+    console.error("API /api/rag/query error:", error instanceof Error ? error.name : "unknown");
     return NextResponse.json(
-      { success: false, error: error?.message || "Internal server error" },
+      { success: false, error: error instanceof Error ? error.message : "Internal server error" },
       { status: 500 }
     );
   }

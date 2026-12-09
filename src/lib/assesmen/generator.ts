@@ -40,9 +40,17 @@ import type {
  * failover multi-LLM, lalu digabung ulang berdasarkan slotIndex dan diverifikasi.
  */
 
-const BATCH_CONCURRENCY = 3;
+const DEFAULT_BATCH_CONCURRENCY = 2;
 const DEFAULT_BUDGET_MS = 55000;
 const MAX_DUPLICATE_REPAIRS = 3;
+/** Sisa waktu minimum untuk mencoba memperbaiki satu butir ganda. */
+const MIN_REPAIR_MS = 8000;
+
+export function getAssessmentBatchConcurrency(env: Record<string, string | undefined> = process.env): number {
+  const raw = Number(env.ASSESMEN_BATCH_CONCURRENCY);
+  if (Number.isInteger(raw) && raw >= 1 && raw <= 4) return raw;
+  return DEFAULT_BATCH_CONCURRENCY;
+}
 
 export type GenerateOptions = {
   signal?: AbortSignal;
@@ -267,7 +275,7 @@ export async function generateAssessmentPackage(input: AssessmentGenerateRequest
 
   const outcomes = await runPool(
     batches.map((batch) => (signal: AbortSignal) => generateBatch(input, batch, { ...options, signal, deadlineAt })),
-    BATCH_CONCURRENCY,
+    getAssessmentBatchConcurrency(options.deps?.env ?? process.env),
     options.signal
   );
 
@@ -278,24 +286,43 @@ export async function generateAssessmentPackage(input: AssessmentGenerateRequest
   const ragLists = outcomes.map((outcome) => outcome.ragSources);
 
   // Naskah ganda lintas batch: buat ulang butir yang lebih belakang.
+  // Bila perbaikan tidak sempat/gagal, paket tetap dikembalikan dengan peringatan
+  // (guru wajib meninjau) agar butir lain yang sudah valid tidak ikut hilang.
   let repairs = 0;
+  const duplicateWarnings: string[] = [];
   for (let index = 0; index < items.length; index += 1) {
     const duplicateOf = items.slice(0, index).find((other) => isSamePrompt(other.prompt, items[index].prompt));
     if (!duplicateOf) continue;
-    if (repairs >= MAX_DUPLICATE_REPAIRS) break;
+    const keepWithWarning = () =>
+      duplicateWarnings.push(`Soal ${items[index].number} mirip soal ${duplicateOf.number}; gunakan "Buat ulang butir" sebelum menyetujui.`);
+    if (repairs >= MAX_DUPLICATE_REPAIRS || deadlineAt - Date.now() < MIN_REPAIR_MS) {
+      keepWithWarning();
+      continue;
+    }
     repairs += 1;
     const slot = slots[items[index].number - 1];
-    const replacement = await generateSingle(
-      input,
-      slot,
-      { id: items[index].id, previousPrompt: items[index].prompt, avoidPrompts: items.map((item) => item.prompt) },
-      { ...options, deadlineAt }
-    );
-    items[index] = replacement.item;
-    attempts.push(...replacement.result.attempts);
-    prompts.push(replacement.userPrompt);
-    tokensUsed += replacement.result.tokensUsed ?? 0;
-    ragLists.push(replacement.rag.retrievedSources);
+    try {
+      const replacement = await generateSingle(
+        input,
+        slot,
+        { id: items[index].id, previousPrompt: items[index].prompt, avoidPrompts: items.map((item) => item.prompt) },
+        { ...options, deadlineAt }
+      );
+      attempts.push(...replacement.result.attempts);
+      prompts.push(replacement.userPrompt);
+      tokensUsed += replacement.result.tokensUsed ?? 0;
+      ragLists.push(replacement.rag.retrievedSources);
+      if (verifyQuestionItem(replacement.item, input.sourceMode).length || isSamePrompt(replacement.item.prompt, duplicateOf.prompt)) {
+        keepWithWarning();
+        continue;
+      }
+      items[index] = replacement.item;
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") throw error;
+      const failedAttempts = (error as { attempts?: AssessmentFailoverAttempt[] })?.attempts;
+      if (Array.isArray(failedAttempts)) attempts.push(...failedAttempts);
+      keepWithWarning();
+    }
   }
 
   const verified = verifyCompletedPackage(items, {
@@ -303,6 +330,7 @@ export async function generateAssessmentPackage(input: AssessmentGenerateRequest
     maxPoints: input.maxPoints,
     sourceMode: input.sourceMode,
     rows: input.rows,
+    allowDuplicatePrompts: duplicateWarnings.length > 0,
   });
   if (!verified.ok) {
     console.warn("[Asesmen] Verifikasi paket gagal:", verified.issues.length, "masalah");
@@ -328,6 +356,7 @@ export async function generateAssessmentPackage(input: AssessmentGenerateRequest
     warnings: [
       ...failoverWarnings(outcomes, primary),
       ...contentWarnings(input, isPabpSubject(input.subject), outcomes.some((outcome) => !outcome.hadExcerpts)),
+      ...duplicateWarnings,
     ],
     attempts,
     promptHash: hashPrompts(prompts),

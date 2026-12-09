@@ -2,43 +2,69 @@ import { GoogleGenAI } from "@google/genai";
 import type { AssessmentFailoverAttempt, AssessmentLlmProviderId } from "@/types/assesmen";
 
 /**
- * Mesin failover multi-LLM untuk Generator Asesmen: Gemini -> Groq -> NVIDIA -> OpenRouter.
+ * Mesin failover multi-LLM bersama untuk seluruh layanan AI Modulin:
+ * Gemini -> Groq -> NVIDIA -> [Microsoft Foundry jika dikonfigurasi] -> OpenRouter.
  * Provider tanpa API key dilewati otomatis.
  *
- * - Gemini via SDK `@google/genai`; Groq, NVIDIA & OpenRouter via `fetch` native (OpenAI-compatible).
- * - 1x repair pass per provider bila output tidak lolos validasi.
- * - Retry 1x tanpa `response_format` bila HTTP 400 menolak JSON mode.
+ * - Gemini via SDK `@google/genai`; Groq, NVIDIA, Microsoft Foundry & OpenRouter via `fetch` native (OpenAI-compatible).
+ * - Mendukung mode JSON (`responseMode: "json"`, default) maupun teks bebas (`responseMode: "text"`, mis. RAG Assistant).
+ * - 1x repair pass per provider bila output tidak lolos validasi (pada mode JSON/tervalidasi).
+ * - Retry 1x tanpa `response_format` bila HTTP 400/422 menolak JSON mode.
+ * - Cooldown fail-open per instance untuk mencegah badai 429/503/401 saat banyak pengguna serentak.
  * - OpenRouter selalu `provider.data_collection: "deny"` kecuali env eksplisit "allow".
  * - Pesan error disanitasi: hanya status/kode, tanpa prompt, isi soal, atau API key.
  */
 
 export const GEMINI_ASSESSMENT_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest"];
-export const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
-export const DEFAULT_NVIDIA_MODEL = "meta/llama-3.3-70b-instruct";
+export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
+export const DEFAULT_GROQ_MODELS = [
+  "openai/gpt-oss-120b",
+  "qwen/qwen3.8-27b",
+  "openai/gpt-oss-20b",
+];
+export const DEFAULT_NVIDIA_MODEL = "minimaxai/minimax-m3.1-flash";
+export const DEFAULT_NVIDIA_MODELS = [DEFAULT_NVIDIA_MODEL];
+export const DEFAULT_FOUNDRY_MODEL = "gpt-4o-mini";
 /**
- * Rantai 3 model gratis OpenRouter (dicek tersedia 6 Desember 2026). Bisa diganti lewat
- * `OPENROUTER_MODELS` (dipisah koma) atau didahului satu model lewat `OPENROUTER_MODEL`.
- * Hanya model yang lolos `data_collection: "deny"` (model gratis lain mengumpulkan data).
+ * Rantai 3 model gratis OpenRouter yang lolos `data_collection: "deny"` (diverifikasi live).
+ * `openrouter/free` diletakkan terakhir agar mendapat sisa anggaran waktu penuh sebagai jaring pengaman.
+ * Bisa diganti lewat `OPENROUTER_MODELS` (dipisah koma) atau didahului satu model lewat `OPENROUTER_MODEL`.
  */
 export const DEFAULT_OPENROUTER_MODELS = [
-  "baidu/ernie-5.5-flash-preview:free",
-  "google/gemma-4-31b-it:free",
-  "stealth/tinsel-alpha",
+  "meta/muse-ember-1.1:free",
+  "recursive/flint-v1.1:free",
+  "openrouter/free",
 ];
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const CHAT_URLS = { groq: GROQ_URL, nvidia: NVIDIA_URL, openrouter: OPENROUTER_URL } as const;
 const API_KEY_ENV: Record<AssessmentLlmProviderId, string> = {
   gemini: "GEMINI_API_KEY",
   groq: "GROQ_API_KEY",
   nvidia: "NVIDIA_API_KEY",
+  foundry: "AZURE_FOUNDRY_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
 };
 const MIN_ATTEMPT_MS = 2500;
 
+const COOLDOWN_MS = {
+  rateLimit: 15_000,
+  maxRetryAfter: 45_000,
+  serviceBusy: 10_000,
+  authError: 120_000,
+  notFound: 300_000,
+} as const;
+
 type Env = Record<string, string | undefined>;
+
+type CooldownEntry = { until: number; reason: string };
+/** Cooldown per instance serverless (fail-open bila semua kandidat sedang jeda). */
+const cooldowns = new Map<string, CooldownEntry>();
+
+export function resetFailoverCooldowns(): void {
+  cooldowns.clear();
+}
 
 export class AssessmentFailoverError extends Error {
   attempts: AssessmentFailoverAttempt[];
@@ -55,7 +81,7 @@ export class AssessmentFailoverError extends Error {
 export interface FailoverCallOptions<T> {
   systemInstruction: string;
   userPrompt: string;
-  repairPromptBuilder: (rawOutput: string, issues: string[]) => string;
+  repairPromptBuilder?: (rawOutput: string, issues: string[]) => string;
   validateOutput: (rawOutput: string) => { ok: true; data: T } | { ok: false; issues: string[] };
   signal?: AbortSignal;
   timeoutMsPerAttempt?: number;
@@ -63,6 +89,10 @@ export interface FailoverCallOptions<T> {
   maxTokens?: number;
   /** Batas waktu absolut (epoch ms) untuk seluruh rangkaian percobaan. */
   deadlineAt?: number;
+  /** Mode respons: "json" (default) mengaktifkan JSON mode; "text" untuk jawaban bebas/markdown. */
+  responseMode?: "json" | "text";
+  /** Judul fitur untuk header `X-Title` OpenRouter. */
+  purposeTitle?: string;
 }
 
 export interface GeminiCallArgs {
@@ -72,7 +102,7 @@ export interface GeminiCallArgs {
   userPrompt: string;
   temperature: number;
   maxOutputTokens: number;
-  responseMimeType: "application/json";
+  responseMimeType?: "application/json";
   signal: AbortSignal;
 }
 
@@ -80,6 +110,9 @@ export interface FailoverDeps {
   env?: Env;
   callGemini?: (args: GeminiCallArgs) => Promise<{ text: string; tokensUsed?: number }>;
   fetchImpl?: typeof fetch;
+  /** Aktifkan cooldown lintas request. Default: aktif di produksi (tanpa mock), nonaktif saat tes memakai mock kecuali disetel true. */
+  useCooldown?: boolean;
+  now?: () => number;
 }
 
 export interface FailoverResult<T> {
@@ -92,10 +125,12 @@ export interface FailoverResult<T> {
 
 class ProviderHttpError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  retryAfterMs?: number;
+  constructor(status: number, message: string, retryAfterMs?: number) {
     super(message);
     this.name = "ProviderHttpError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -110,13 +145,62 @@ function unique(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
-function openRouterModels(env: Env): string[] {
-  const list = (env.OPENROUTER_MODELS || "")
+function parseModelChain(listValue: string | undefined, singleValue: string | undefined, defaults: string[]): string[] {
+  const list = (listValue || "")
     .split(",")
     .map((model) => model.trim())
     .filter(Boolean);
   if (list.length) return unique(list);
-  return unique([env.OPENROUTER_MODEL?.trim() || "", ...DEFAULT_OPENROUTER_MODELS]);
+  return unique([singleValue?.trim() || "", ...defaults]);
+}
+
+function parseSingleOrListModels(listValue: string | undefined, singleValue: string | undefined, defaultModel: string): string[] {
+  const list = (listValue || "")
+    .split(",")
+    .map((model) => model.trim())
+    .filter(Boolean);
+  if (list.length) return unique(list);
+  return [singleValue?.trim() || defaultModel];
+}
+
+function openRouterModels(env: Env): string[] {
+  return parseModelChain(env.OPENROUTER_MODELS, env.OPENROUTER_MODEL, DEFAULT_OPENROUTER_MODELS);
+}
+
+function groqModels(env: Env): string[] {
+  return parseModelChain(env.GROQ_MODELS, env.GROQ_MODEL, DEFAULT_GROQ_MODELS);
+}
+
+function nvidiaModels(env: Env): string[] {
+  const list = (env.NVIDIA_MODELS || "")
+    .split(",")
+    .map((model) => model.trim())
+    .filter(Boolean);
+  if (list.length) return unique(list);
+  if (env.NVIDIA_MODEL?.trim()) return [env.NVIDIA_MODEL.trim()];
+  return [...DEFAULT_NVIDIA_MODELS];
+}
+
+function foundryModels(env: Env): string[] {
+  return parseSingleOrListModels(env.AZURE_FOUNDRY_MODELS, env.AZURE_FOUNDRY_MODEL, DEFAULT_FOUNDRY_MODEL);
+}
+
+export function resolveFoundryChatUrl(rawEndpoint: string): string {
+  const trimmed = rawEndpoint.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    if (/\/chat\/completions$/i.test(pathname)) return parsed.toString();
+    if (/\/(models|openai\/v1)$/i.test(pathname)) {
+      parsed.pathname = `${pathname}/chat/completions`;
+      return parsed.toString();
+    }
+    parsed.pathname = `${pathname}/models/chat/completions`;
+    return parsed.toString();
+  } catch {
+    return "";
+  }
 }
 
 export function getConfiguredProviders(env: Env = process.env): Array<{
@@ -124,7 +208,15 @@ export function getConfiguredProviders(env: Env = process.env): Array<{
   configured: boolean;
   models: string[];
 }> {
-  return [
+  const foundryEndpoint = resolveFoundryChatUrl(env.AZURE_FOUNDRY_ENDPOINT || "");
+  const foundryKey = readKey(env, "AZURE_FOUNDRY_API_KEY");
+  const includeFoundry = Boolean(foundryEndpoint || foundryKey || env.AZURE_FOUNDRY_ENDPOINT?.trim());
+
+  const providers: Array<{
+    provider: AssessmentLlmProviderId;
+    configured: boolean;
+    models: string[];
+  }> = [
     {
       provider: "gemini",
       configured: Boolean(readKey(env, "GEMINI_API_KEY")),
@@ -133,24 +225,37 @@ export function getConfiguredProviders(env: Env = process.env): Array<{
     {
       provider: "groq",
       configured: Boolean(readKey(env, "GROQ_API_KEY")),
-      models: [env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL],
+      models: groqModels(env),
     },
     {
       provider: "nvidia",
       configured: Boolean(readKey(env, "NVIDIA_API_KEY")),
-      models: [env.NVIDIA_MODEL?.trim() || DEFAULT_NVIDIA_MODEL],
-    },
-    {
-      provider: "openrouter",
-      configured: Boolean(readKey(env, "OPENROUTER_API_KEY")),
-      models: openRouterModels(env),
+      models: nvidiaModels(env),
     },
   ];
+
+  if (includeFoundry) {
+    providers.push({
+      provider: "foundry",
+      configured: Boolean(foundryEndpoint && foundryKey),
+      models: foundryModels(env),
+    });
+  }
+
+  providers.push({
+    provider: "openrouter",
+    configured: Boolean(readKey(env, "OPENROUTER_API_KEY")),
+    models: openRouterModels(env),
+  });
+
+  return providers;
 }
 
 export function hasAnyAssessmentProvider(env: Env = process.env): boolean {
   return getConfiguredProviders(env).some((provider) => provider.configured);
 }
+
+export const hasAnyConfiguredLlmProvider = hasAnyAssessmentProvider;
 
 function abortError(): Error {
   const error = new Error("Permintaan generasi dibatalkan.");
@@ -199,28 +304,108 @@ function statusOf(error: unknown): number | undefined {
   return undefined;
 }
 
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header.trim());
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(COOLDOWN_MS.maxRetryAfter, Math.round(seconds * 1000));
+  }
+  const dateMs = Date.parse(header);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) return Math.min(COOLDOWN_MS.maxRetryAfter, delta);
+  }
+  return undefined;
+}
+
 function sanitizeIssue(issue: string | undefined): string {
   return (issue || "Output tidak lolos validasi.").replace(/\s+/g, " ").slice(0, 160);
 }
 
+function keyFingerprint(apiKey: string): string {
+  // Hash non-kriptografis ringan agar rotasi key/uji tidak berbagi cooldown lama tanpa menyimpan key.
+  let hash = 2166136261;
+  for (let i = 0; i < apiKey.length; i += 1) {
+    hash ^= apiKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function cooldownKey(provider: AssessmentLlmProviderId, apiKey: string, model: string): string {
+  return `${provider}:${keyFingerprint(apiKey)}:${model}`;
+}
+
+function activeCooldown(provider: AssessmentLlmProviderId, apiKey: string, model: string, nowMs: number): CooldownEntry | null {
+  for (const key of [cooldownKey(provider, apiKey, "*"), cooldownKey(provider, apiKey, model)]) {
+    const entry = cooldowns.get(key);
+    if (!entry) continue;
+    if (entry.until > nowMs) return entry;
+    cooldowns.delete(key);
+  }
+  return null;
+}
+
+function recordCooldown(
+  provider: AssessmentLlmProviderId,
+  apiKey: string,
+  model: string,
+  error: unknown,
+  nowMs: number
+): void {
+  const status = statusOf(error);
+  if (!status) return;
+  if (status === 401 || status === 403) {
+    cooldowns.set(cooldownKey(provider, apiKey, "*"), {
+      until: nowMs + COOLDOWN_MS.authError,
+      reason: `HTTP ${status}`,
+    });
+    return;
+  }
+  if (status === 429) {
+    const retryAfter = error instanceof ProviderHttpError ? error.retryAfterMs : undefined;
+    cooldowns.set(cooldownKey(provider, apiKey, model), {
+      until: nowMs + (retryAfter ?? COOLDOWN_MS.rateLimit),
+      reason: "HTTP 429",
+    });
+    return;
+  }
+  if (status === 503) {
+    cooldowns.set(cooldownKey(provider, apiKey, model), {
+      until: nowMs + COOLDOWN_MS.serviceBusy,
+      reason: "HTTP 503",
+    });
+    return;
+  }
+  if (status === 404 || status === 410) {
+    cooldowns.set(cooldownKey(provider, apiKey, model), {
+      until: nowMs + COOLDOWN_MS.notFound,
+      reason: `HTTP ${status}`,
+    });
+  }
+}
+
 async function defaultCallGemini(args: GeminiCallArgs): Promise<{ text: string; tokensUsed?: number }> {
   const ai = new GoogleGenAI({ apiKey: args.apiKey });
+  const config: Record<string, unknown> = {
+    systemInstruction: args.systemInstruction,
+    temperature: args.temperature,
+    maxOutputTokens: args.maxOutputTokens,
+    abortSignal: args.signal,
+  };
+  if (args.responseMimeType) config.responseMimeType = args.responseMimeType;
   const response = await ai.models.generateContent({
     model: args.model,
     contents: args.userPrompt,
-    config: {
-      systemInstruction: args.systemInstruction,
-      temperature: args.temperature,
-      maxOutputTokens: args.maxOutputTokens,
-      responseMimeType: args.responseMimeType,
-      abortSignal: args.signal,
-    },
+    config,
   });
   return { text: response.text?.trim() || "", tokensUsed: response.usageMetadata?.totalTokenCount };
 }
 
+type ChatProvider = "groq" | "nvidia" | "foundry" | "openrouter";
+
 type ChatRequest = {
-  provider: "groq" | "nvidia" | "openrouter";
+  provider: ChatProvider;
   apiKey: string;
   model: string;
   systemInstruction: string;
@@ -228,6 +413,7 @@ type ChatRequest = {
   temperature: number;
   maxTokens: number;
   jsonMode: boolean;
+  purposeTitle: string;
   signal: AbortSignal;
   env: Env;
   fetchImpl: typeof fetch;
@@ -245,7 +431,17 @@ function summarizeErrorBody(text: string): string {
   return text;
 }
 
+function chatUrlFor(provider: ChatProvider, env: Env): string {
+  if (provider === "groq") return GROQ_URL;
+  if (provider === "nvidia") return NVIDIA_URL;
+  if (provider === "foundry") return resolveFoundryChatUrl(env.AZURE_FOUNDRY_ENDPOINT || "");
+  return OPENROUTER_URL;
+}
+
 async function callChatCompletion(request: ChatRequest): Promise<{ text: string; tokensUsed?: number }> {
+  const url = chatUrlFor(request.provider, request.env);
+  if (!url) throw new ProviderHttpError(500, "Endpoint layanan AI belum dikonfigurasi.");
+
   const body: Record<string, unknown> = {
     model: request.model,
     messages: [
@@ -258,18 +454,22 @@ async function callChatCompletion(request: ChatRequest): Promise<{ text: string;
   if (request.jsonMode) body.response_format = { type: "json_object" };
 
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${request.apiKey}`,
     "Content-Type": "application/json",
   };
+  if (request.provider === "foundry") {
+    headers["api-key"] = request.apiKey;
+  } else {
+    headers.Authorization = `Bearer ${request.apiKey}`;
+  }
   if (request.provider === "openrouter") {
     headers["HTTP-Referer"] = request.env.AUTH_URL?.trim() || "https://modulin-ai.my.id";
-    headers["X-Title"] = "Modulin Generator Asesmen";
+    headers["X-Title"] = request.purposeTitle;
     body.provider = {
       data_collection: request.env.OPENROUTER_DATA_COLLECTION?.trim().toLowerCase() === "allow" ? "allow" : "deny",
     };
   }
 
-  const response = await request.fetchImpl(CHAT_URLS[request.provider], {
+  const response = await request.fetchImpl(url, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
@@ -278,7 +478,8 @@ async function callChatCompletion(request: ChatRequest): Promise<{ text: string;
 
   if (!response.ok) {
     const detail = summarizeErrorBody(await response.text().catch(() => ""));
-    throw new ProviderHttpError(response.status, detail);
+    const retryAfterMs = response.status === 429 ? parseRetryAfterMs(response.headers.get("retry-after")) : undefined;
+    throw new ProviderHttpError(response.status, detail, retryAfterMs);
   }
 
   const payload = (await response.json()) as {
@@ -302,7 +503,10 @@ function isJsonModeRejection(provider: AssessmentLlmProviderId, error: unknown):
   // NIM di NVIDIA API Catalog tidak seragam mendukung `response_format` antar model dan
   // pesan errornya bervariasi; 400/422 apa pun saat JSON mode dicoba ulang 1x tanpa JSON mode.
   if (provider === "nvidia") return error.status === 400 || error.status === 422;
-  return error.status === 400 && /response_format|json_object|json mode|json_validate_failed/i.test(error.message);
+  return (
+    (error.status === 400 || error.status === 422) &&
+    /response_format|json_object|json mode|json_validate_failed/i.test(error.message)
+  );
 }
 
 function describeError(provider: AssessmentLlmProviderId, error: unknown, timedOut: boolean, timeoutMs: number): string {
@@ -324,47 +528,87 @@ export async function callAssessmentLlmWithFailover<T>(
   const env = deps.env ?? process.env;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const callGemini = deps.callGemini ?? defaultCallGemini;
+  const now = deps.now ?? Date.now;
+  const useCooldown = deps.useCooldown ?? (!deps.callGemini && !deps.fetchImpl);
   const timeoutMsPerAttempt = options.timeoutMsPerAttempt ?? 25000;
   const temperature = options.temperature ?? 0.4;
   const maxTokens = options.maxTokens ?? 6144;
+  const responseMode = options.responseMode ?? "json";
+  const purposeTitle = options.purposeTitle ?? "Modulin Generator Asesmen";
   const attempts: AssessmentFailoverAttempt[] = [];
   const providers = getConfiguredProviders(env);
 
   const record = (attempt: AssessmentFailoverAttempt) => {
     attempts.push(attempt);
     if (attempt.status !== "ok" && attempt.status !== "skipped") {
-      console.warn(`[Asesmen LLM] ${attempt.provider}:${attempt.model} ${attempt.status} — ${attempt.reason || "-"}`);
+      console.warn(`[Modulin LLM] ${attempt.provider}:${attempt.model} ${attempt.status} — ${attempt.reason || "-"}`);
     }
   };
 
   throwIfAborted(options.signal);
 
-  // Provider terakhir yang terkonfigurasi tidak punya cadangan lagi, jadi model terakhirnya
-  // boleh memakai seluruh sisa waktu server (model gratis bisa lebih lambat dari 25 detik).
-  const lastConfigured = [...providers].reverse().find((candidate) => candidate.configured);
+  // Fail-open: bila seluruh kandidat terkonfigurasi sedang jeda cooldown, abaikan jeda agar
+  // pengguna tetap dilayani jika kuota upstream sudah pulih.
+  const nowStart = now();
+  const hasHealthyCandidate =
+    useCooldown &&
+    providers.some(
+      (entry) =>
+        entry.configured &&
+        entry.models.some((model) => !activeCooldown(entry.provider, readKey(env, API_KEY_ENV[entry.provider]), model, nowStart))
+    );
+
+  // Kandidat terakhir yang benar-benar akan dicoba boleh memakai seluruh sisa waktu server
+  // karena tidak punya cadangan lagi (model gratis bisa lebih lambat dari 25 detik).
+  const runnableCandidates: Array<{ provider: AssessmentLlmProviderId; model: string }> = [];
+  for (const entry of providers) {
+    if (!entry.configured) continue;
+    const key = readKey(env, API_KEY_ENV[entry.provider]);
+    for (const model of entry.models) {
+      if (hasHealthyCandidate && activeCooldown(entry.provider, key, model, nowStart)) continue;
+      runnableCandidates.push({ provider: entry.provider, model });
+    }
+  }
+  const finalCandidate = runnableCandidates[runnableCandidates.length - 1];
 
   for (const entry of providers) {
     const { provider, models } = entry;
     if (!entry.configured) {
-      record({ provider, model: models[0], status: "skipped", reason: "API key belum dikonfigurasi", latencyMs: 0 });
+      const reason =
+        provider === "foundry" && readKey(env, "AZURE_FOUNDRY_API_KEY")
+          ? "AZURE_FOUNDRY_ENDPOINT belum dikonfigurasi"
+          : "API key belum dikonfigurasi";
+      record({ provider, model: models[0], status: "skipped", reason, latencyMs: 0 });
       continue;
     }
     const apiKey = readKey(env, API_KEY_ENV[provider]);
 
     for (const model of models) {
       throwIfAborted(options.signal);
-      const remaining = options.deadlineAt ? options.deadlineAt - Date.now() : Infinity;
+
+      if (hasHealthyCandidate) {
+        const cooled = activeCooldown(provider, apiKey, model, now());
+        if (cooled) {
+          record({ provider, model, status: "skipped", reason: `jeda sementara (${cooled.reason})`, latencyMs: 0 });
+          continue;
+        }
+      }
+
+      const remaining = options.deadlineAt ? options.deadlineAt - now() : Infinity;
       if (remaining < MIN_ATTEMPT_MS) {
         record({ provider, model, status: "skipped", reason: "batas waktu server hampir habis", latencyMs: 0 });
         break;
       }
-      const isFinalCandidate = entry === lastConfigured && model === models[models.length - 1];
+      const isFinalCandidate = finalCandidate?.provider === provider && finalCandidate?.model === model;
       const timeoutMs = isFinalCandidate && Number.isFinite(remaining) ? remaining : Math.min(timeoutMsPerAttempt, remaining);
-      const startedAt = Date.now();
-      let jsonMode = true;
+      const startedAt = now();
+      // Panggilan pertama + repair pass (+ ulang tanpa JSON mode) berbagi satu anggaran,
+      // agar total satu percobaan tidak pernah melewati batas waktu server.
+      const attemptDeadline = startedAt + timeoutMs;
+      let jsonMode = responseMode === "json";
 
       const invoke = async (prompt: string) => {
-        const guard = attemptSignal(options.signal, timeoutMs);
+        const guard = attemptSignal(options.signal, Math.max(1, attemptDeadline - now()));
         try {
           if (provider === "gemini") {
             return await callGemini({
@@ -374,7 +618,7 @@ export async function callAssessmentLlmWithFailover<T>(
               userPrompt: prompt,
               temperature,
               maxOutputTokens: maxTokens,
-              responseMimeType: "application/json",
+              responseMimeType: responseMode === "json" ? "application/json" : undefined,
               signal: guard.signal,
             });
           }
@@ -387,6 +631,7 @@ export async function callAssessmentLlmWithFailover<T>(
             temperature,
             maxTokens,
             jsonMode,
+            purposeTitle,
             signal: guard.signal,
             env,
             fetchImpl,
@@ -412,7 +657,7 @@ export async function callAssessmentLlmWithFailover<T>(
         const first = await invoke(options.userPrompt);
         let tokensUsed = first.tokensUsed;
         let result = options.validateOutput(first.text);
-        if (!result.ok) {
+        if (!result.ok && options.repairPromptBuilder) {
           const issues = result.issues;
           try {
             const repaired = await invoke(options.repairPromptBuilder(first.text, issues));
@@ -420,19 +665,21 @@ export async function callAssessmentLlmWithFailover<T>(
             result = options.validateOutput(repaired.text);
           } catch (error) {
             if (error instanceof Error && error.name === "AbortError") throw error;
+            if (useCooldown) recordCooldown(provider, apiKey, model, error, now());
             record({
               provider,
               model,
               status: "schema_failed",
               reason: `${sanitizeIssue(issues[0])}; repair gagal (${describeError(provider, error, Boolean((error as { __timedOut?: boolean }).__timedOut), timeoutMs)})`,
-              latencyMs: Date.now() - startedAt,
+              latencyMs: now() - startedAt,
             });
             if (provider === "gemini") break;
             continue;
           }
         }
         if (result.ok) {
-          record({ provider, model, status: "ok", latencyMs: Date.now() - startedAt });
+          if (useCooldown) cooldowns.delete(cooldownKey(provider, apiKey, model));
+          record({ provider, model, status: "ok", latencyMs: now() - startedAt });
           return { data: result.data, provider, model, tokensUsed, attempts };
         }
         record({
@@ -440,21 +687,22 @@ export async function callAssessmentLlmWithFailover<T>(
           model,
           status: "schema_failed",
           reason: sanitizeIssue(result.issues[0]),
-          latencyMs: Date.now() - startedAt,
+          latencyMs: now() - startedAt,
         });
         // Output invalid setelah repair. Gemini: pindah provider (model satu keluarga).
-        // OpenRouter dkk.: coba model berikutnya karena keluarga modelnya berbeda.
+        // Provider lain: coba model berikutnya karena keluarga modelnya berbeda.
         if (provider === "gemini") break;
         continue;
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError" && options.signal?.aborted) throw error;
+        if (useCooldown) recordCooldown(provider, apiKey, model, error, now());
         const timedOut = Boolean((error as { __timedOut?: boolean })?.__timedOut);
         record({
           provider,
           model,
           status: "error",
           reason: describeError(provider, error, timedOut, timeoutMs),
-          latencyMs: Date.now() - startedAt,
+          latencyMs: now() - startedAt,
         });
         const status = statusOf(error);
         // Key ditolak berlaku untuk semua model provider ini.
@@ -467,15 +715,19 @@ export async function callAssessmentLlmWithFailover<T>(
   const configured = providers.some((entry) => entry.configured);
   if (!configured) {
     throw new AssessmentFailoverError(
-      "Layanan AI belum dikonfigurasi di server (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, atau OPENROUTER_API_KEY).",
+      "Layanan AI belum dikonfigurasi di server (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, AZURE_FOUNDRY_API_KEY, atau OPENROUTER_API_KEY).",
       500,
       attempts
     );
   }
-  const hadUpstreamError = attempts.some((attempt) => attempt.status === "error" || (attempt.status === "skipped" && attempt.reason?.startsWith("batas waktu")));
+  const hadUpstreamError = attempts.some(
+    (attempt) =>
+      attempt.status === "error" ||
+      (attempt.status === "skipped" && (attempt.reason?.startsWith("batas waktu") || attempt.reason?.startsWith("jeda sementara")))
+  );
   if (!hadUpstreamError && attempts.some((attempt) => attempt.status === "schema_failed")) {
     throw new AssessmentFailoverError(
-      "Semua layanan AI mengembalikan struktur soal yang tidak valid. Coba lagi atau kurangi jumlah soal.",
+      "Semua layanan AI mengembalikan struktur output yang tidak valid. Coba lagi atau sederhanakan permintaan.",
       502,
       attempts
     );

@@ -237,4 +237,19 @@ test("posisi kunci PG diacak deterministik dan tersebar; opsi yang merujuk posis
   assert.deepEqual(shuffleChoiceOptions(positional, "x"), positional);
   const letters = [...base.slice(0, 3), { label: "D", text: "A dan C benar", isCorrect: false }];
   assert.deepEqual(shuffleChoiceOptions(letters, "x"), letters);
+  const pair = [...base.slice(0, 3), { label: "D", text: "B, C", isCorrect: false }];
+  assert.deepEqual(shuffleChoiceOptions(pair, "x"), pair);
+  const refer = [...base.slice(0, 3), { label: "D", text: "Sama seperti opsi A", isCorrect: false }];
+  assert.deepEqual(shuffleChoiceOptions(refer, "x"), refer);
+
+  // Isi materi yang kebetulan memuat huruf (bukan rujukan posisi) tetap diacak.
+  const vitamins = [
+    { label: "A", text: "Vitamin A dan C", isCorrect: true },
+    { label: "B", text: "vitamin b dan d", isCorrect: false },
+    { label: "C", text: "Zat besi", isCorrect: false },
+    { label: "D", text: "Kalsium", isCorrect: false },
+  ];
+  const moved = Array.from({ length: 20 }, (_, n) => shuffleChoiceOptions(vitamins, `v${n}`))
+    .some((result) => result.findIndex((o) => o.isCorrect) !== 0);
+  assert.ok(moved, "opsi 'Vitamin A dan C' tidak menghentikan pengacakan");
 });

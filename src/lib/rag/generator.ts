@@ -1,74 +1,53 @@
-import { GoogleGenAI } from "@google/genai";
 import fs from "fs";
 import path from "path";
+import {
+  callAssessmentLlmWithFailover,
+  GEMINI_ASSESSMENT_MODELS,
+  hasAnyConfiguredLlmProvider,
+} from "@/lib/ai/llm-failover";
 import { retrieveContext } from "./retriever";
 import { RAGAnswer } from "./types";
 
-const MODELS_TO_TRY = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest"];
+const REQUEST_BUDGET_MS = 50000;
+const ENV_KEYS = [
+  "GEMINI_API_KEY",
+  "GROQ_API_KEY",
+  "NVIDIA_API_KEY",
+  "AZURE_FOUNDRY_ENDPOINT",
+  "AZURE_FOUNDRY_API_KEY",
+  "OPENROUTER_API_KEY",
+] as const;
 
-function getApiKey(): string {
-  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0) {
-    return process.env.GEMINI_API_KEY.trim();
-  }
-
-  // Fallback membaca .env.local jika di-run dari background/standalone script
+/** Fallback membaca .env.local jika dijalankan dari standalone script di luar Next.js. */
+function hydrateEnvFromDotEnvLocal(): void {
+  if (hasAnyConfiguredLlmProvider(process.env)) return;
   const envPath = path.join(process.cwd(), ".env.local");
-  if (fs.existsSync(envPath)) {
-    const content = fs.readFileSync(envPath, "utf-8");
-    const match = content.match(/GEMINI_API_KEY=([^\r\n]+)/);
-    if (match && match[1]) {
-      process.env.GEMINI_API_KEY = match[1].trim();
-      return match[1].trim();
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, "utf-8");
+  for (const key of ENV_KEYS) {
+    if (process.env[key]?.trim()) continue;
+    const match = content.match(new RegExp(`^${key}=([^\\r\\n]+)`, "m"));
+    if (match?.[1]?.trim()) {
+      process.env[key] = match[1].trim();
     }
   }
-
-  return "";
-}
-
-function getAIClient() {
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY tidak ditemukan di environment maupun .env.local!");
-  }
-  return new GoogleGenAI({ apiKey });
-}
-
-async function generateWithRetry(options: any, maxRetries = 3) {
-  const ai = getAIClient();
-
-  for (const model of MODELS_TO_TRY) {
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        const response = await ai.models.generateContent({
-          ...options,
-          model,
-        });
-        return { response, modelUsed: model };
-      } catch (error: any) {
-        const isTransient = error?.status === 503 || error?.status === 429 || error?.code === 503;
-        if (isTransient && attempt < maxRetries) {
-          const delay = attempt * 1000;
-          console.warn(`[RAG Gemini] Model ${model} returned ${error.status || error.code}. Retrying in ${delay}ms...`);
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          continue;
-        }
-        // If not transient or last attempt for this model, try fallback model
-        console.warn(`[RAG Gemini] Model ${model} failed, switching to next candidate...`);
-        break;
-      }
-    }
-  }
-  throw new Error("Semua model AI sedang mengalami lonjakan trafik. Silakan coba kembali sesaat lagi.");
 }
 
 /**
  * Tanya jawab AI RAG berbasis seluruh dokumen spesifikasi SAAS Modulin (markdown/*.md)
+ * dengan failover multi-LLM (Gemini utama -> Groq -> NVIDIA -> Foundry -> OpenRouter).
  */
-export async function querySAASAssistant(query: string, category?: string): Promise<RAGAnswer> {
+export async function querySAASAssistant(
+  query: string,
+  category?: string,
+  options: { signal?: AbortSignal } = {}
+): Promise<RAGAnswer> {
+  hydrateEnvFromDotEnvLocal();
+
   const scoredChunks = await retrieveContext({
     query,
     topK: 4,
-    category: category as any,
+    category: category as Parameters<typeof retrieveContext>[0]["category"],
     threshold: 8,
   });
 
@@ -78,7 +57,7 @@ export async function querySAASAssistant(query: string, category?: string): Prom
       answer:
         "Maaf, konteks mengenai pertanyaan tersebut tidak ditemukan di dalam dokumentasi spesifikasi SAAS Modulin. Silakan coba gunakan kata kunci yang lebih spesifik seperti nama model (PBL, PjBL, Discovery, CIRC), alur kurikulum (CP, TP, ATP, Fase Fondasi), desain (canvas krem, teal), atau arsitektur/keamanan (RLS, Supabase).",
       sources: [],
-      model: MODELS_TO_TRY[0],
+      model: GEMINI_ASSESSMENT_MODELS[0],
     };
   }
 
@@ -107,42 +86,45 @@ ${query}
 
 Silakan berikan jawaban komprehensif, faktual, dan sertakan rujukan dokumen yang relevan.`;
 
+  const sources = scoredChunks.map((sc) => ({
+    doc: sc.chunk.sourceDoc,
+    section: sc.chunk.title,
+    relevanceScore: sc.score,
+  }));
+
   try {
-    const { response, modelUsed } = await generateWithRetry({
-      contents: userPrompt,
-      config: {
-        systemInstruction,
-        temperature: 0.2, // Rendah untuk faktualitas tinggi
-        maxOutputTokens: 2048,
+    const result = await callAssessmentLlmWithFailover({
+      systemInstruction,
+      userPrompt,
+      responseMode: "text",
+      purposeTitle: "Modulin RAG Assistant",
+      temperature: 0.2,
+      maxTokens: 2048,
+      timeoutMsPerAttempt: 22000,
+      deadlineAt: Date.now() + REQUEST_BUDGET_MS,
+      signal: options.signal,
+      validateOutput: (raw) => {
+        const text = raw.trim();
+        return text.length > 0
+          ? { ok: true, data: text }
+          : { ok: false, issues: ["Respons AI kosong."] };
       },
     });
 
-    const answerText = response.text ?? "Gagal mendapatkan respon dari AI.";
-
-    const sources = scoredChunks.map((sc) => ({
-      doc: sc.chunk.sourceDoc,
-      section: sc.chunk.title,
-      relevanceScore: sc.score,
-    }));
-
     return {
       query,
-      answer: answerText,
+      answer: result.data,
       sources,
-      tokensUsed: response.usageMetadata?.totalTokenCount,
-      model: modelUsed,
+      tokensUsed: result.tokensUsed,
+      model: result.provider === "gemini" ? result.model : `${result.provider}:${result.model}`,
     };
-  } catch (error: any) {
-    console.error("Error in querySAASAssistant:", error);
+  } catch (error: unknown) {
+    console.error("Error in querySAASAssistant:", error instanceof Error ? error.name : "unknown");
     return {
       query,
-      answer: `Terjadi kendala saat menghubungi AI service: ${error?.message || "Unknown error"}`,
-      sources: scoredChunks.map((sc) => ({
-        doc: sc.chunk.sourceDoc,
-        section: sc.chunk.title,
-        relevanceScore: sc.score,
-      })),
-      model: MODELS_TO_TRY[0],
+      answer: `Terjadi kendala saat menghubungi AI service: ${error instanceof Error ? error.message : "Unknown error"}`,
+      sources,
+      model: GEMINI_ASSESSMENT_MODELS[0],
     };
   }
 }

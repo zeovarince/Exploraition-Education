@@ -1,16 +1,63 @@
-import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { after, NextRequest, NextResponse } from "next/server";
 import { getCurriculumRAGContext } from "@/lib/rag/retriever";
 import { buildTemplateAcuanAIPrompt } from "@/constants/template-acuan";
+import {
+  AssessmentFailoverError,
+  callAssessmentLlmWithFailover,
+  hasAnyConfiguredLlmProvider,
+} from "@/lib/ai/llm-failover";
+import { parseJsonLoose } from "@/lib/ai/parse-json";
 import { getAuthUserId, getSupabaseAdminClient } from "@/lib/supabase/server";
 import type { StructuredModulAjarData, ModulSection } from "@/types/modul";
 import crypto from "crypto";
 
-function getApiKey(): string {
-  return process.env.GEMINI_API_KEY?.trim() || "";
+export const runtime = "nodejs";
+export const maxDuration = 60;
+const REQUEST_BUDGET_MS = 52000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-const MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest"];
+function validateModulOutput(
+  raw: string
+): { ok: true; data: StructuredModulAjarData } | { ok: false; issues: string[] } {
+  try {
+    const parsed = parseJsonLoose(raw);
+    if (!isRecord(parsed)) {
+      return { ok: false, issues: ["Output AI harus berupa objek JSON Modul Ajar."] };
+    }
+    const requiredSections = [
+      "tujuanPembelajaran",
+      "materiAlatBahan",
+      "modelPembelajaran",
+      "kegiatanPembelajaran",
+      "asesmen",
+      "refleksi",
+      "pengayaanRemedial",
+    ] as const;
+    const missing = requiredSections.filter((key) => !isRecord(parsed[key]));
+    if (missing.length > 0) {
+      return { ok: false, issues: [`Bagian wajib tidak lengkap atau bukan objek: ${missing.join(", ")}.`] };
+    }
+    return { ok: true, data: parsed as unknown as StructuredModulAjarData };
+  } catch (error) {
+    return {
+      ok: false,
+      issues: [error instanceof Error ? error.message : "Format JSON Modul Ajar tidak valid."],
+    };
+  }
+}
+
+function buildModulRepairPrompt(rawOutput: string, issues: string[]): string {
+  return `Respons JSON Modul Ajar sebelumnya tidak valid dengan masalah berikut:
+- ${issues.join("\n- ")}
+
+Perbaiki dan kembalikan HANYA satu objek JSON murni yang lengkap sesuai skema StructuredModulAjarData tanpa markdown code block.
+
+Respons sebelumnya (potongan):
+${rawOutput.slice(0, 3500)}`;
+}
 
 /**
  * Mengubah StructuredModulAjarData menjadi array ModulSection untuk TipTap Editor
@@ -42,14 +89,14 @@ function convertToSections(data: StructuredModulAjarData): ModulSection[] {
       konten: `
         <div class="space-y-3">
           <p><strong>Fase Capaian Pembelajaran (CP):</strong></p>
-          <p>${data.tujuanPembelajaran.faseCP}</p>
+          <p>${data.tujuanPembelajaran.faseCP || ""}</p>
           <p><strong>Elemen / Domain CP:</strong></p>
           <ul>${(data.tujuanPembelajaran.elemenCP || []).map((e) => `<li>${e}</li>`).join("")}</ul>
           <p><strong>Tujuan Pembelajaran:</strong></p>
           <ul>${(data.tujuanPembelajaran.tujuan || []).map((t) => `<li>${t}</li>`).join("")}</ul>
           <p><strong>Pertanyaan Pemantik:</strong></p>
           <ul>${(data.tujuanPembelajaran.pertanyaanPemantik || []).map((q) => `<li>${q}</li>`).join("")}</ul>
-          <p><strong>Lingkungan Belajar:</strong> ${data.tujuanPembelajaran.lingkunganBelajar}</p>
+          <p><strong>Lingkungan Belajar:</strong> ${data.tujuanPembelajaran.lingkunganBelajar || ""}</p>
         </div>
       `,
     },
@@ -69,7 +116,7 @@ function convertToSections(data: StructuredModulAjarData): ModulSection[] {
       aktif: true,
       konten: `
         <div class="space-y-3">
-          <p><strong>Materi Ajar Utama:</strong> ${data.materiAlatBahan.materiUtama}</p>
+          <p><strong>Materi Ajar Utama:</strong> ${data.materiAlatBahan.materiUtama || ""}</p>
           <p><strong>Sumber Belajar:</strong></p>
           <ul>${(data.materiAlatBahan.sumberBelajar || []).map((s) => `<li>${s}</li>`).join("")}</ul>
           <p><strong>Fasilitas / Sarana & Prasarana:</strong></p>
@@ -84,8 +131,8 @@ function convertToSections(data: StructuredModulAjarData): ModulSection[] {
       aktif: true,
       konten: `
         <div class="space-y-2">
-          <p><strong>Model:</strong> ${data.modelPembelajaran.namaModel}</p>
-          <p><strong>Fokus:</strong> ${data.modelPembelajaran.fokus}</p>
+          <p><strong>Model:</strong> ${data.modelPembelajaran.namaModel || ""}</p>
+          <p><strong>Fokus:</strong> ${data.modelPembelajaran.fokus || ""}</p>
           <p><strong>Metode:</strong> ${(data.modelPembelajaran.metode || []).join(", ")}</p>
         </div>
       `,
@@ -102,7 +149,7 @@ function convertToSections(data: StructuredModulAjarData): ModulSection[] {
             <ul>${(data.kegiatanPembelajaran.pendahuluan || []).map((k) => `<li>${k}</li>`).join("")}</ul>
           </div>
           <div>
-            <h4 class="font-bold text-teal-800">B. Kegiatan Inti (${data.modelPembelajaran.namaModel})</h4>
+            <h4 class="font-bold text-teal-800">B. Kegiatan Inti (${data.modelPembelajaran.namaModel || ""})</h4>
             <div class="space-y-3 mt-2">
               ${(data.kegiatanPembelajaran.inti || []).map((t, i) => `
                 <div class="p-3 bg-amber-50/50 rounded border border-amber-200">
@@ -127,10 +174,10 @@ function convertToSections(data: StructuredModulAjarData): ModulSection[] {
       aktif: true,
       konten: `
         <div class="space-y-3">
-          <p><strong>Target Penilaian:</strong> ${data.asesmen.targetPenilaian}</p>
+          <p><strong>Target Penilaian:</strong> ${data.asesmen.targetPenilaian || ""}</p>
           <p><strong>Jenis Asesmen:</strong> ${(data.asesmen.jenisAsesmen || []).join(", ")}</p>
-          <p><strong>Kriteria Ketercapaian TP:</strong> ${data.asesmen.kriteriaKetercapaian}</p>
-          <p><strong>Cara Penilaian:</strong> ${data.asesmen.caraPenilaian}</p>
+          <p><strong>Kriteria Ketercapaian TP:</strong> ${data.asesmen.kriteriaKetercapaian || ""}</p>
+          <p><strong>Cara Penilaian:</strong> ${data.asesmen.caraPenilaian || ""}</p>
           <p class="font-semibold mt-2">Rubrik Penilaian:</p>
           <table class="w-full border-collapse border border-gray-300 text-sm">
             <thead>
@@ -183,8 +230,8 @@ function convertToSections(data: StructuredModulAjarData): ModulSection[] {
       aktif: true,
       konten: `
         <div class="space-y-2">
-          <p><strong>Pengayaan:</strong> ${data.pengayaanRemedial.pengayaan}</p>
-          <p><strong>Remedial:</strong> ${data.pengayaanRemedial.remedial}</p>
+          <p><strong>Pengayaan:</strong> ${data.pengayaanRemedial.pengayaan || ""}</p>
+          <p><strong>Remedial:</strong> ${data.pengayaanRemedial.remedial || ""}</p>
         </div>
       `,
     },
@@ -202,7 +249,16 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
+    let body: { identitas?: Record<string, string>; modelPembelajaran?: { id?: string; nama?: string } };
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Body request bukan JSON yang valid." },
+        { status: 400 }
+      );
+    }
+
     const { identitas, modelPembelajaran } = body;
 
     if (!identitas || !identitas.mataPelajaran || !identitas.bab) {
@@ -212,15 +268,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const apiKey = getApiKey();
-    if (!apiKey) {
+    if (!hasAnyConfiguredLlmProvider()) {
       return NextResponse.json(
-        { success: false, error: "GEMINI_API_KEY tidak terkonfigurasi di server." },
+        {
+          success: false,
+          error:
+            "Layanan AI belum dikonfigurasi di server (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, AZURE_FOUNDRY_API_KEY, atau OPENROUTER_API_KEY).",
+        },
         { status: 500 }
       );
     }
-
-    const ai = new GoogleGenAI({ apiKey });
 
     // 1. Ambil Grounded RAG Context kurikulum resmi
     const ragContext = await getCurriculumRAGContext(
@@ -282,53 +339,24 @@ ${basePrompt}
 
 Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas tersebut.`;
 
-    let generatedText = "";
-    for (const model of MODELS) {
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: promptText,
-          config: {
-            systemInstruction,
-            temperature: 0.3,
-            maxOutputTokens: 8192,
-          },
-        });
-        generatedText = response.text || "";
-        if (generatedText) break;
-      } catch (err: any) {
-        console.warn(`[Generate Modul] Model ${model} failed, trying next...`, err.message);
-      }
-    }
+    // 3. Generate dengan failover multi-LLM (Gemini utama -> Groq -> NVIDIA -> Foundry -> OpenRouter) + repair pass
+    const generated = await callAssessmentLlmWithFailover({
+      systemInstruction,
+      userPrompt: promptText,
+      repairPromptBuilder: buildModulRepairPrompt,
+      validateOutput: validateModulOutput,
+      signal: req.signal,
+      deadlineAt: startTime + REQUEST_BUDGET_MS,
+      temperature: 0.3,
+      maxTokens: 8192,
+      purposeTitle: "Modulin Generator Modul Ajar",
+    });
 
-    if (!generatedText) {
-      return NextResponse.json(
-        { success: false, error: "Gagal men-generate modul dari AI service. Silakan coba kembali." },
-        { status: 503 }
-      );
-    }
-
-    // Bersihkan json fences jika ada
-    const cleanJson = generatedText
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-
-    let structuredData: StructuredModulAjarData;
-    try {
-      structuredData = JSON.parse(cleanJson);
-    } catch {
-      console.error("Failed to parse JSON from AI, attempting recovery...");
-      return NextResponse.json(
-        { success: false, error: "Format AI JSON tidak valid. Silakan coba generate kembali." },
-        { status: 500 }
-      );
-    }
+    const structuredData = generated.data;
 
     // Pastikan informasiUmum selalu memiliki data identitas input yang valid dan lengkap
-    if (!structuredData.informasiUmum) {
-      structuredData.informasiUmum = {} as any;
+    if (!isRecord(structuredData.informasiUmum)) {
+      structuredData.informasiUmum = {} as StructuredModulAjarData["informasiUmum"];
     }
     structuredData.informasiUmum.mataPelajaran =
       structuredData.informasiUmum.mataPelajaran || identitas.mataPelajaran || "Mata Pelajaran";
@@ -349,26 +377,30 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
 
     const sections = convertToSections(structuredData);
     const durasiMs = Date.now() - startTime;
+    const modelLabel =
+      generated.provider === "gemini" ? generated.model : `${generated.provider}:${generated.model}`;
 
-    // Catat ke ai_generation_logs jika user login (background promise, non-blocking)
+    // Catat ke ai_generation_logs setelah respons dikirim agar tidak dipotong saat serverless freeze
     if (userId) {
-      (async () => {
+      const uid = userId;
+      const promptHash = crypto.createHash("sha256").update(promptText).digest("hex");
+      after(async () => {
         try {
           const adminClient = getSupabaseAdminClient();
-          const promptHash = crypto.createHash("sha256").update(promptText).digest("hex");
           const { error } = await adminClient.from("ai_generation_logs").insert({
-            user_id: userId,
+            user_id: uid,
             tipe: "full",
-            model_name: "gemini-3.5-flash",
+            model_name: modelLabel,
             prompt_hash: promptHash,
+            tokens_used: generated.tokensUsed ?? null,
             durasi_ms: durasiMs,
             status: "success",
           });
           if (error) console.warn("[Generate Modul] Error logging to Supabase:", error.message);
         } catch (e) {
-          console.warn("[Generate Modul] Failed logging:", e);
+          console.warn("[Generate Modul] Failed logging:", e instanceof Error ? e.name : "unknown");
         }
-      })();
+      });
     }
 
     return NextResponse.json({
@@ -376,29 +408,46 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       structuredData,
       sections,
       durasiMs,
+      provider: generated.provider,
+      model: generated.model,
     });
-  } catch (error: any) {
-    console.error("API /api/modules/generate error:", error);
+  } catch (error: unknown) {
     const durasiMs = Date.now() - startTime;
+    if (error instanceof Error && error.name === "AbortError") {
+      return NextResponse.json(
+        { success: false, error: "Permintaan generasi modul dibatalkan." },
+        { status: 499 }
+      );
+    }
+
+    const status = error instanceof AssessmentFailoverError ? error.statusCode : 500;
+    const message =
+      error instanceof AssessmentFailoverError
+        ? error.message
+        : error instanceof Error
+          ? error.message
+          : "Internal server error";
+
+    console.error("API /api/modules/generate error:", error instanceof Error ? error.name : "unknown");
+
     if (userId) {
-      (async () => {
+      const uid = userId;
+      after(async () => {
         try {
           const adminClient = getSupabaseAdminClient();
           await adminClient.from("ai_generation_logs").insert({
-            user_id: userId,
+            user_id: uid,
             tipe: "full",
-            model_name: "gemini-3.5-flash",
             durasi_ms: durasiMs,
             status: "error",
-            error_message: error?.message || "Unknown error",
+            error_message: error instanceof AssessmentFailoverError ? `failover:${error.statusCode}` : "server_error",
           });
-        } catch {}
-      })();
+        } catch {
+          // Abaikan error logging
+        }
+      });
     }
 
-    return NextResponse.json(
-      { success: false, error: error?.message || "Internal server error" },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, error: message }, { status });
   }
 }

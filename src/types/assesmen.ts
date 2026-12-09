@@ -129,7 +129,7 @@ export type AssessmentPlannedSlot = {
   points: number;
 };
 
-export type AssessmentLlmProviderId = "gemini" | "groq" | "nvidia" | "openrouter";
+export type AssessmentLlmProviderId = "gemini" | "groq" | "nvidia" | "foundry" | "openrouter";
 
 export type AssessmentFailoverAttempt = {
   provider: AssessmentLlmProviderId;

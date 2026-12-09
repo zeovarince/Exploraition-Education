@@ -47,6 +47,7 @@ const PROVIDER_LABELS: Record<AssessmentGenerationMeta["provider"], string> = {
   gemini: "Google Gemini",
   groq: "Groq",
   nvidia: "NVIDIA",
+  foundry: "Microsoft Foundry",
   openrouter: "OpenRouter",
 };
 const roundPoints = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -88,6 +89,23 @@ function documentHeader(input: AssessmentGenerationInput, title: string) {
   ];
 }
 
+/**
+ * Urutan kolom jawaban menjodohkan untuk lembar siswa: rotasi 1..n-1 langkah (dari id butir),
+ * sehingga tidak ada pasangan yang tetap sebaris dan polanya berbeda antar-butir.
+ */
+function matchingAnswerOrder(item: AssessmentQuestion): number[] {
+  const n = item.pairs.length;
+  if (n < 2) return item.pairs.map((_, index) => index);
+  let hash = 0;
+  for (const char of item.id + "|" + item.number) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const shift = 1 + (hash % (n - 1));
+  return item.pairs.map((_, index) => (index + shift) % n);
+}
+
+function matchingLetter(position: number) {
+  return String.fromCharCode(97 + position);
+}
+
 function createAssessmentDocument(input: AssessmentGenerationInput, items: AssessmentQuestion[], kind: ExportKind) {
   const children: (Paragraph | Table)[] = documentHeader(input, EXPORT_LABELS[kind]);
   if (kind === "student") {
@@ -104,7 +122,7 @@ function createAssessmentDocument(input: AssessmentGenerationInput, items: Asses
         children.push(docxParagraph("Pasangkan setiap pernyataan dengan jawaban yang tepat."));
         item.pairs.forEach((pair, index) => children.push(docxParagraph("   " + (index + 1) + ". " + pair.left + "  (....)")));
         children.push(docxParagraph("Pilihan jawaban:"));
-        [...item.pairs].reverse().forEach((pair, index) => children.push(docxParagraph("   " + (index + 1) + ". " + pair.right)));
+        matchingAnswerOrder(item).forEach((pairIndex, position) => children.push(docxParagraph("   " + matchingLetter(position) + ". " + item.pairs[pairIndex].right)));
       }
       if (item.kind === "esai") {
         children.push(docxParagraph("Jawaban:"));
@@ -121,7 +139,8 @@ function createAssessmentDocument(input: AssessmentGenerationInput, items: Asses
         const correct = item.options.filter((option) => option.isCorrect).map((option) => option.label + ". " + option.text);
         children.push(docxParagraph("Kunci: " + correct.join("; ")));
       } else if (item.kind === "menjodohkan") {
-        item.pairs.forEach((pair, index) => children.push(docxParagraph((index + 1) + ". " + pair.left + " → " + pair.right)));
+        const order = matchingAnswerOrder(item);
+        item.pairs.forEach((pair, index) => children.push(docxParagraph((index + 1) + ". " + pair.left + " → " + matchingLetter(order.indexOf(index)) + ". " + pair.right)));
       } else {
         children.push(docxParagraph("Jawaban yang diharapkan: " + item.answerKey));
         children.push(docxParagraph("Pedoman penilaian:"));

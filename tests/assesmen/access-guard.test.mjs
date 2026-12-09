@@ -83,6 +83,34 @@ test("log tidak terbaca → tetap diizinkan (fail-open) karena sudah login", asy
   result.release();
 });
 
+test("log tidak terbaca → batas tetap ditegakkan dengan hitungan lokal per instance", async () => {
+  guard.resetAssessmentInFlight();
+  let clock = NOW;
+  const deps = {
+    env: { ASSESMEN_RATE_LIMIT_PER_HOUR: "3" },
+    now: () => clock,
+    resolveUserId: user,
+    countRecentUsage: async () => {
+      throw new Error("service key belum disetel");
+    },
+  };
+  for (let i = 0; i < 3; i += 1) {
+    const ok = await guard.authorizeAssessmentRequest("Bearer x", "full", deps);
+    assert.equal(ok.ok, true, `permintaan ke-${i + 1} diizinkan`);
+    ok.release();
+    clock += 60_000;
+  }
+  const blocked = await guard.authorizeAssessmentRequest("Bearer x", "full", deps);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.retryAfterSec, 57 * 60, "dihitung dari permintaan lokal tertua");
+
+  clock = NOW + 60 * 60 * 1000 + 1; // permintaan pertama keluar dari jendela 1 jam
+  const later = await guard.authorizeAssessmentRequest("Bearer x", "full", deps);
+  assert.equal(later.ok, true);
+  later.release();
+});
+
 test("maksimal 2 permintaan paralel per pengguna; slot dilepas setelah selesai", async () => {
   guard.resetAssessmentInFlight();
   const deps = { resolveUserId: user, countRecentUsage: usage(0) };
@@ -106,4 +134,24 @@ test("maksimal 2 permintaan paralel per pengguna; slot dilepas setelah selesai",
   assert.equal(fifth.ok, false);
   second.release();
   fourth.release();
+});
+
+test("ASSESMEN_MAX_IN_FLIGHT_PER_USER dapat dikonfigurasi lewat env dengan batas aman 1..20", async () => {
+  assert.equal(guard.getAssessmentMaxInFlight({}), 2);
+  assert.equal(guard.getAssessmentMaxInFlight({ ASSESMEN_MAX_IN_FLIGHT_PER_USER: "5" }), 5);
+  assert.equal(guard.getAssessmentMaxInFlight({ ASSESMEN_MAX_IN_FLIGHT_PER_USER: "0" }), 2);
+  assert.equal(guard.getAssessmentMaxInFlight({ ASSESMEN_MAX_IN_FLIGHT_PER_USER: "99" }), 2);
+
+  guard.resetAssessmentInFlight();
+  const deps = { env: { ASSESMEN_MAX_IN_FLIGHT_PER_USER: "3" }, resolveUserId: user, countRecentUsage: usage(0) };
+  const a = await guard.authorizeAssessmentRequest("Bearer x", "full", deps);
+  const b = await guard.authorizeAssessmentRequest("Bearer x", "full", deps);
+  const c = await guard.authorizeAssessmentRequest("Bearer x", "full", deps);
+  const d = await guard.authorizeAssessmentRequest("Bearer x", "full", deps);
+  assert.equal(a.ok && b.ok && c.ok, true);
+  assert.equal(d.ok, false);
+  assert.equal(d.status, 429);
+  a.release();
+  b.release();
+  c.release();
 });

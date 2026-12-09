@@ -1,9 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // RAG Lapis 1 Generator Asesmen membaca aturan dari markdown saat runtime.
+  // RAG Lapis 1 & dokumen kurikulum dibaca dari markdown saat runtime di serverless Vercel.
   outputFileTracingIncludes: {
     "/api/assesmen/*": ["./markdown/*.md", "./markdown/assesmen/*.md"],
+    "/api/modules/*": ["./markdown/*.md"],
+    "/api/lkpd/*": ["./markdown/*.md"],
+    "/api/rag/*": ["./markdown/*.md", "./markdown/assesmen/*.md"],
   },
   images: {
     remotePatterns: [

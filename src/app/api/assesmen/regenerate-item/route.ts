@@ -9,6 +9,7 @@ import type { AssessmentFailoverAttempt, AssessmentRegenerateItemResponse } from
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+const REQUEST_BUDGET_MS = 52000;
 
 function json(body: AssessmentRegenerateItemResponse, status = 200, headers?: HeadersInit) {
   return NextResponse.json(body, { status, headers });
@@ -45,7 +46,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     try {
-      const result = await regenerateAssessmentItem(validation.value, { signal: req.signal });
+      const result = await regenerateAssessmentItem(validation.value, {
+        signal: req.signal,
+        // Anggaran dihitung sejak request masuk (termasuk cek login & rate limit)
+        // agar total tetap di bawah maxDuration 60 detik Vercel.
+        deadlineAt: startedAt + REQUEST_BUDGET_MS,
+      });
 
       scheduleAssessmentAuditLog(userId, {
         tipe: "partial",
@@ -71,6 +77,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     } catch (error) {
       const durasiMs = Date.now() - startedAt;
       if (error instanceof Error && error.name === "AbortError") {
+        // Tetap dicatat: panggilan AI yang sudah berjalan ikut dihitung dalam rate limit.
+        scheduleAssessmentAuditLog(userId, {
+          tipe: "partial",
+          sectionTarget: "assesmen_item",
+          durasiMs,
+          status: "error",
+          errorMessage: "aborted",
+        });
         return json({ success: false, error: "Permintaan dibatalkan." }, 499);
       }
       if (error instanceof Error && error.name === "AssessmentFailoverError") {

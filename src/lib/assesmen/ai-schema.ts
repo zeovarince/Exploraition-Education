@@ -494,7 +494,18 @@ function hashSeed(text: string): number {
 }
 
 /** Opsi yang merujuk huruf/posisi opsi lain tidak boleh diacak. */
-const POSITION_DEPENDENT_OPTION = /\b(semua|tidak ada)\b[^.]*\b(benar|salah|jawaban|pilihan|di atas)\b|\b[A-D]\s*(,|dan|&)\s*[A-D]\b|\b(opsi|pilihan|jawaban)\s+[A-D]\b/i;
+// Huruf opsi sengaja case-sensitive dan harus berdiri sebagai rujukan ("A dan C benar",
+// "B, C", "opsi A") agar isi materi seperti "Vitamin A dan C" tetap boleh diacak.
+const POSITION_DEPENDENT_OPTION = [
+  /\b(semua|tidak ada)\b[^.]*\b(benar|salah|jawaban|pilihan|di atas)\b/i,
+  /^\s*[A-D]\s*(,|dan|&)\s*[A-D]\b/,
+  /\b[A-D]\s*(,|dan|&)\s*[A-D]\s+(benar|salah)\b/,
+  /\b([Oo]psi|[Pp]ilihan|[Jj]awaban)\s+[A-D]\b/,
+];
+
+function isPositionDependent(text: string): boolean {
+  return POSITION_DEPENDENT_OPTION.some((pattern) => pattern.test(text));
+}
 
 /**
  * LLM cenderung menaruh kunci di opsi A. Urutan opsi diacak secara deterministik
@@ -502,7 +513,7 @@ const POSITION_DEPENDENT_OPTION = /\b(semua|tidak ada)\b[^.]*\b(benar|salah|jawa
  * dan hasil tetap sama untuk input yang sama.
  */
 export function shuffleChoiceOptions(options: DraftOption[], seedText: string): DraftOption[] {
-  if (options.some((option) => POSITION_DEPENDENT_OPTION.test(option.text))) return options;
+  if (options.some((option) => isPositionDependent(option.text))) return options;
   let state = hashSeed(seedText) || 1;
   const next = () => {
     state ^= state << 13;
@@ -588,6 +599,8 @@ export function verifyCompletedPackage(
     maxPoints: number;
     sourceMode: AssessmentSourceMode;
     rows?: AssessmentGenerationRow[];
+    /** Naskah ganda sudah dilaporkan sebagai peringatan oleh orkestrator. */
+    allowDuplicatePrompts?: boolean;
   }
 ): { ok: true } | { ok: false; issues: string[] } {
   const issues: string[] = [];
@@ -633,7 +646,7 @@ export function verifyCompletedPackage(
   for (const item of items) {
     issues.push(...verifyQuestionItem(item, input.sourceMode));
     const key = normalizeKey(item.prompt);
-    if (prompts.has(key)) issues.push(`Soal ${item.number}: naskah soal berulang.`);
+    if (prompts.has(key) && !input.allowDuplicatePrompts) issues.push(`Soal ${item.number}: naskah soal berulang.`);
     prompts.add(key);
   }
 
