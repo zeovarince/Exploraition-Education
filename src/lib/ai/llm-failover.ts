@@ -47,6 +47,18 @@ const API_KEY_ENV: Record<AssessmentLlmProviderId, string> = {
   openrouter: "OPENROUTER_API_KEY",
 };
 const MIN_ATTEMPT_MS = 2500;
+/**
+ * Waktu yang disisakan untuk provider cadangan berikutnya selama masih ada (Groq ±3–5 dtk,
+ * NVIDIA/OpenRouter ±10–15 dtk). Dibatasi setengah sisa waktu agar provider utama tidak kelaparan
+ * saat anggaran total kecil. Bisa diatur lewat `LLM_FAILOVER_RESERVE_MS`.
+ */
+export const DEFAULT_FAILOVER_RESERVE_MS = 18_000;
+
+function failoverReserveMs(env: Env, override?: number): number {
+  if (typeof override === "number" && Number.isFinite(override) && override >= 0) return override;
+  const raw = Number(env.LLM_FAILOVER_RESERVE_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_FAILOVER_RESERVE_MS;
+}
 
 const COOLDOWN_MS = {
   rateLimit: 15_000,
@@ -93,6 +105,8 @@ export interface FailoverCallOptions<T> {
   responseMode?: "json" | "text";
   /** Judul fitur untuk header `X-Title` OpenRouter. */
   purposeTitle?: string;
+  /** Waktu (ms) yang disisakan untuk provider cadangan. Default env `LLM_FAILOVER_RESERVE_MS` atau 18 detik. */
+  fallbackReserveMs?: number;
 }
 
 export interface GeminiCallArgs {
@@ -535,6 +549,7 @@ export async function callAssessmentLlmWithFailover<T>(
   const maxTokens = options.maxTokens ?? 6144;
   const responseMode = options.responseMode ?? "json";
   const purposeTitle = options.purposeTitle ?? "Modulin Generator Asesmen";
+  const reserveMs = failoverReserveMs(env, options.fallbackReserveMs);
   const attempts: AssessmentFailoverAttempt[] = [];
   const providers = getConfiguredProviders(env);
 
@@ -570,6 +585,12 @@ export async function callAssessmentLlmWithFailover<T>(
     }
   }
   const finalCandidate = runnableCandidates[runnableCandidates.length - 1];
+  const providerOrder = providers.map((entry) => entry.provider);
+  /** Masih ada provider lain (bukan model lain dari provider yang sama) yang bisa dicoba sesudahnya. */
+  const hasLaterProvider = (provider: AssessmentLlmProviderId) => {
+    const index = providerOrder.indexOf(provider);
+    return runnableCandidates.some((candidate) => providerOrder.indexOf(candidate.provider) > index);
+  };
 
   for (const entry of providers) {
     const { provider, models } = entry;
@@ -600,7 +621,28 @@ export async function callAssessmentLlmWithFailover<T>(
         break;
       }
       const isFinalCandidate = finalCandidate?.provider === provider && finalCandidate?.model === model;
-      const timeoutMs = isFinalCandidate && Number.isFinite(remaining) ? remaining : Math.min(timeoutMsPerAttempt, remaining);
+      const laterProvider = hasLaterProvider(provider);
+      let timeoutMs: number;
+      if (isFinalCandidate && Number.isFinite(remaining)) {
+        // Tidak ada cadangan lagi: boleh memakai seluruh sisa waktu.
+        timeoutMs = remaining;
+      } else {
+        // Selama masih ada provider cadangan, sisakan waktu untuknya agar satu provider
+        // lambat (mis. 3 model Gemini) tidak menghabiskan seluruh anggaran request.
+        const reserve = laterProvider && Number.isFinite(remaining) ? Math.min(reserveMs, remaining / 2) : 0;
+        const usable = remaining - reserve;
+        if (usable < MIN_ATTEMPT_MS) {
+          record({
+            provider,
+            model,
+            status: "skipped",
+            reason: `batas waktu: sisa ±${Math.round(remaining / 1000)} detik dicadangkan untuk provider berikutnya`,
+            latencyMs: 0,
+          });
+          break;
+        }
+        timeoutMs = Math.min(timeoutMsPerAttempt, usable);
+      }
       const startedAt = now();
       // Panggilan pertama + repair pass (+ ulang tanpa JSON mode) berbagi satu anggaran,
       // agar total satu percobaan tidak pernah melewati batas waktu server.
@@ -666,14 +708,15 @@ export async function callAssessmentLlmWithFailover<T>(
           } catch (error) {
             if (error instanceof Error && error.name === "AbortError") throw error;
             if (useCooldown) recordCooldown(provider, apiKey, model, error, now());
+            const repairTimedOut = Boolean((error as { __timedOut?: boolean }).__timedOut);
             record({
               provider,
               model,
               status: "schema_failed",
-              reason: `${sanitizeIssue(issues[0])}; repair gagal (${describeError(provider, error, Boolean((error as { __timedOut?: boolean }).__timedOut), timeoutMs)})`,
+              reason: `${sanitizeIssue(issues[0])}; repair gagal (${describeError(provider, error, repairTimedOut, timeoutMs)})`,
               latencyMs: now() - startedAt,
             });
-            if (provider === "gemini") break;
+            if (provider === "gemini" || (repairTimedOut && laterProvider)) break;
             continue;
           }
         }
@@ -707,6 +750,9 @@ export async function callAssessmentLlmWithFailover<T>(
         const status = statusOf(error);
         // Key ditolak berlaku untuk semua model provider ini.
         if (status === 401 || status === 403) break;
+        // Provider lambat/hang: langsung pindah ke provider cadangan yang sehat daripada
+        // membakar timeout penuh lagi pada model lain di provider yang sama.
+        if (timedOut && laterProvider) break;
       }
     }
   }
