@@ -410,6 +410,8 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       durasiMs,
       provider: generated.provider,
       model: generated.model,
+      // Jejak failover tersanitasi (provider/model/status/alasan), tanpa prompt maupun isi.
+      attempts: generated.attempts,
     });
   } catch (error: unknown) {
     const durasiMs = Date.now() - startTime;
@@ -448,6 +450,13 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       });
     }
 
-    return NextResponse.json({ success: false, error: message }, { status });
+    return NextResponse.json(
+      {
+        success: false,
+        error: message,
+        ...(error instanceof AssessmentFailoverError ? { attempts: error.attempts } : {}),
+      },
+      { status }
+    );
   }
 }

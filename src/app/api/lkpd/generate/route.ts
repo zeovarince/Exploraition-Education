@@ -192,6 +192,8 @@ export async function POST(req: NextRequest) {
       warnings,
       provider: generated.provider,
       model: generated.model,
+      // Jejak failover tersanitasi (provider/model/status/alasan), tanpa prompt maupun isi.
+      attempts: generated.attempts,
     });
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
@@ -209,6 +211,7 @@ export async function POST(req: NextRequest) {
             error.statusCode === 502
               ? "LKPD gagal disusun. Coba lagi, atau sederhanakan materi dan jumlah aktivitas."
               : error.message,
+          attempts: error.attempts,
         },
         { status: error.statusCode }
       );
