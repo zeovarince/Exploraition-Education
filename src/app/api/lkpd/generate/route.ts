@@ -19,6 +19,7 @@ import {
   callAssessmentLlmWithFailover,
   hasAnyConfiguredLlmProvider,
 } from "@/lib/ai/llm-failover";
+import { acquirePublicAiSlot } from "@/lib/ai/public-rate-limit";
 import { parseJsonLoose } from "@/lib/ai/parse-json";
 import { structuredLkpdToHtml } from "@/lib/lkpd/to-html";
 import { getAuthUserId, getSupabaseAdminClient } from "@/lib/supabase/server";
@@ -84,6 +85,20 @@ function buildWarnings(input: LkpdGenerateInput): string[] {
 
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
+  let userId: string | null = null;
+  try {
+    userId = await getAuthUserId(req.headers.get("authorization"));
+  } catch {
+    // Tamu / belum login
+  }
+
+  const slot = acquirePublicAiSlot("lkpd", { userId, headers: req.headers });
+  if (!slot.ok) {
+    return NextResponse.json(
+      { success: false, error: slot.error },
+      { status: slot.status, headers: { "Retry-After": String(slot.retryAfterSec) } }
+    );
+  }
 
   try {
     let body: unknown;
@@ -158,15 +173,14 @@ export async function POST(req: NextRequest) {
       generated.provider === "gemini" ? generated.model : `${generated.provider}:${generated.model}`;
 
     // 6. Logging non-blocking setelah respons dikirim (hanya bila sesi Supabase tersedia)
-    const userId = await getAuthUserId(req.headers.get("authorization"));
-
     if (userId) {
+      const uid = userId;
       const promptHash = crypto.createHash("sha256").update(prompt).digest("hex");
       after(async () => {
         try {
           const adminClient = getSupabaseAdminClient();
           const { error } = await adminClient.from("ai_generation_logs").insert({
-            user_id: userId,
+            user_id: uid,
             tipe: "full",
             model_name: modelLabel,
             prompt_hash: promptHash,
@@ -226,5 +240,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 500 }
     );
+  } finally {
+    slot.release();
   }
 }

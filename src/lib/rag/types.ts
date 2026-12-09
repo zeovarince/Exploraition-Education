@@ -1,4 +1,4 @@
-import type { AssessmentRagCitation } from "@/types/assesmen";
+import type { AssessmentFailoverAttempt, AssessmentRagCitation } from "@/types/assesmen";
 
 export interface KnowledgeChunk {
   id: string;
@@ -33,6 +33,7 @@ export interface RAGAnswer {
   }[];
   tokensUsed?: number;
   model: string;
+  attempts?: AssessmentFailoverAttempt[];
 }
 
 export interface CurriculumRAGContext {

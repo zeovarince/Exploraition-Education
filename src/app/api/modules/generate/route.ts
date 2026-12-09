@@ -6,6 +6,7 @@ import {
   callAssessmentLlmWithFailover,
   hasAnyConfiguredLlmProvider,
 } from "@/lib/ai/llm-failover";
+import { acquirePublicAiSlot } from "@/lib/ai/public-rate-limit";
 import { parseJsonLoose } from "@/lib/ai/parse-json";
 import { getAuthUserId, getSupabaseAdminClient } from "@/lib/supabase/server";
 import type { StructuredModulAjarData, ModulSection } from "@/types/modul";
@@ -248,6 +249,14 @@ export async function POST(req: NextRequest) {
     // Guest or unauthenticated
   }
 
+  const slot = acquirePublicAiSlot("modules", { userId, headers: req.headers });
+  if (!slot.ok) {
+    return NextResponse.json(
+      { success: false, error: slot.error },
+      { status: slot.status, headers: { "Retry-After": String(slot.retryAfterSec) } }
+    );
+  }
+
   try {
     let body: { identitas?: Record<string, string>; modelPembelajaran?: { id?: string; nama?: string } };
     try {
@@ -458,5 +467,7 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       },
       { status }
     );
+  } finally {
+    slot.release();
   }
 }

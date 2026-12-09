@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import {
+  AssessmentFailoverError,
   callAssessmentLlmWithFailover,
   GEMINI_ASSESSMENT_MODELS,
   hasAnyConfiguredLlmProvider,
@@ -8,7 +9,7 @@ import {
 import { retrieveContext } from "./retriever";
 import { RAGAnswer } from "./types";
 
-const REQUEST_BUDGET_MS = 50000;
+const REQUEST_BUDGET_MS = 45000;
 const ENV_KEYS = [
   "GEMINI_API_KEY",
   "GROQ_API_KEY",
@@ -100,7 +101,8 @@ Silakan berikan jawaban komprehensif, faktual, dan sertakan rujukan dokumen yang
       purposeTitle: "Modulin RAG Assistant",
       temperature: 0.2,
       maxTokens: 2048,
-      timeoutMsPerAttempt: 22000,
+      timeoutMsPerAttempt: 15000,
+      fallbackReserveMs: 15000,
       deadlineAt: Date.now() + REQUEST_BUDGET_MS,
       signal: options.signal,
       validateOutput: (raw) => {
@@ -117,6 +119,7 @@ Silakan berikan jawaban komprehensif, faktual, dan sertakan rujukan dokumen yang
       sources,
       tokensUsed: result.tokensUsed,
       model: result.provider === "gemini" ? result.model : `${result.provider}:${result.model}`,
+      attempts: result.attempts,
     };
   } catch (error: unknown) {
     console.error("Error in querySAASAssistant:", error instanceof Error ? error.name : "unknown");
@@ -125,6 +128,7 @@ Silakan berikan jawaban komprehensif, faktual, dan sertakan rujukan dokumen yang
       answer: `Terjadi kendala saat menghubungi AI service: ${error instanceof Error ? error.message : "Unknown error"}`,
       sources,
       model: GEMINI_ASSESSMENT_MODELS[0],
+      attempts: error instanceof AssessmentFailoverError ? error.attempts : undefined,
     };
   }
 }
