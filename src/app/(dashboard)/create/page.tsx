@@ -3,7 +3,7 @@
 import React, { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, Check, GitCompareArrows, Info, Upload, Image as ImageIcon } from "lucide-react";
-import { migrateHistoryV2, saveModuleRecord } from "@/lib/storage/history";
+import { migrateHistoryV2, rebindModuleRecordId, saveModuleRecord } from "@/lib/storage/history";
 
 /* =========================================
  * 1. CONSTANTS & TYPES
@@ -721,6 +721,7 @@ function Generate({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            id: moduleRecord.id,
             identitas: {
               bab: identityData.bab,
             },
@@ -731,8 +732,14 @@ function Generate({
         })
           .then((res) => res.json())
           .then((saveRes) => {
-            if (saveRes?.module?.id) {
-              localStorage.setItem("modulin_active_id", saveRes.module.id);
+            const cloudId = saveRes?.module?.id;
+            if (cloudId) {
+              localStorage.setItem("modulin_active_id", cloudId);
+              if (cloudId !== moduleRecord.id) {
+                const synced = { ...structuredData, id: cloudId };
+                localStorage.setItem("modulin_active_structured", JSON.stringify(synced));
+                rebindModuleRecordId(moduleRecord.id, cloudId, synced);
+              }
             }
           })
           .catch(() => {});

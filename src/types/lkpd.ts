@@ -161,6 +161,7 @@ export interface ModuleRecord<
   sumberModulId?: string;
   pendingSync?: boolean;
   cloudOwnerEmail?: string;
+  legacyLocalId?: string;
   data: T;
 }
 

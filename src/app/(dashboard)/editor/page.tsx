@@ -13,6 +13,7 @@ import {
   loadModuleRecords,
   migrateHistoryV2,
   moduleRecordFromCloud,
+  rebindModuleRecordId,
 } from "@/lib/storage/history";
 
 const DEFAULT_FALLBACK_DATA: StructuredModulAjarData = {
@@ -245,8 +246,11 @@ export default function EditorPage() {
     setIsSavingCloud(true);
     try {
       const activeId = localStorage.getItem("modulin_active_id");
+      const currentStructured = structuredData || DEFAULT_FALLBACK_DATA;
+      const previousId = activeId || currentStructured.id || undefined;
       const payload = JSON.stringify({
-        structuredData: structuredData || DEFAULT_FALLBACK_DATA,
+        id: previousId,
+        structuredData: currentStructured,
         htmlContent: contentHtml,
         status,
         title: moduleTitle,
@@ -277,7 +281,21 @@ export default function EditorPage() {
       }
 
       if (resData.module?.id) {
-        localStorage.setItem("modulin_active_id", resData.module.id);
+        const cloudId = resData.module.id;
+        const syncedStructured: StructuredModulAjarData = {
+          ...currentStructured,
+          id: cloudId,
+        };
+        setStructuredData(syncedStructured);
+        localStorage.setItem("modulin_active_id", cloudId);
+        localStorage.setItem("modulin_active_structured", JSON.stringify(syncedStructured));
+        rebindModuleRecordId(previousId || cloudId, cloudId, syncedStructured);
+        if (typeof window !== "undefined") {
+          const urlParams = new URLSearchParams(window.location.search);
+          if (urlParams.get("moduleId") && urlParams.get("moduleId") !== cloudId) {
+            window.history.replaceState(null, "", `/editor?moduleId=${encodeURIComponent(cloudId)}`);
+          }
+        }
       }
       showToast("Modul berhasil disimpan ke cloud.");
     } catch (err: any) {

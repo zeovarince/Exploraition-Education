@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAppApiUserContext } from "@/lib/auth/api-user";
 import { resolveModuleDbFields } from "@/lib/modul/module-db-fields";
+import {
+  decideModuleSaveAction,
+  resolveRequestedModuleId,
+  withCanonicalModuleId,
+} from "@/lib/modul/module-identity";
 
 // 10 Komponen Resmi BSKAP untuk mapping module_sections
 const SECTION_DEFS = [
@@ -146,27 +151,90 @@ export async function POST(req: NextRequest) {
       if (phaseRow) phaseId = phaseRow.id;
     }
 
-    // 3. Insert ke tabel modules
-    const { data: newModule, error: insertModuleError } = await supabase
-      .from("modules")
-      .insert({
-        user_id: userId,
-        model_id: modelId,
-        phase_id: phaseId,
-        mata_pelajaran: info.mataPelajaran || "Mata Pelajaran",
-        jenjang: info.jenjangSekolah || "SMP",
-        fase: info.fase || "D",
-        kelas: info.kelas || "7",
-        judul_bab,
-        topik,
-        tahun_ajaran: info.tahunPenyusunan || "2026/2027",
-        alokasi_waktu: info.alokasiWaktu || "2 x 45 menit",
-        status: status,
-        structured_data: structuredData,
-        html_content: htmlContent || null,
-      })
-      .select()
-      .single();
+    // 3. Tentukan aksi simpan kanonik (insert pakai UUID klien / update idempoten / UUID baru jika kolisi)
+    const requestedId = resolveRequestedModuleId(body);
+    let existingRow: { id: string; user_id: string; deleted_at?: string | null } | null = null;
+    if (requestedId) {
+      const { data: foundRow } = await supabase
+        .from("modules")
+        .select("id, user_id, deleted_at")
+        .eq("id", requestedId)
+        .maybeSingle();
+      if (foundRow?.id) {
+        existingRow = foundRow;
+      }
+    }
+
+    const saveAction = decideModuleSaveAction({
+      requestedId,
+      existingRow,
+      currentUserId: userId,
+    });
+
+    const baseFields = {
+      model_id: modelId,
+      phase_id: phaseId,
+      mata_pelajaran: info.mataPelajaran || "Mata Pelajaran",
+      jenjang: info.jenjangSekolah || "SMP",
+      fase: info.fase || "D",
+      kelas: info.kelas || "7",
+      judul_bab,
+      topik,
+      tahun_ajaran: info.tahunPenyusunan || "2026/2027",
+      alokasi_waktu: info.alokasiWaktu || "2 x 45 menit",
+      status,
+      html_content: htmlContent || null,
+    };
+
+    if (saveAction.mode === "update") {
+      const canonicalStructured = withCanonicalModuleId(structuredData, saveAction.id);
+      const { data: updatedModule, error: updateModuleError } = await supabase
+        .from("modules")
+        .update({
+          ...baseFields,
+          structured_data: canonicalStructured,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", saveAction.id)
+        .eq("user_id", userId)
+        .is("deleted_at", null)
+        .select()
+        .single();
+
+      if (updateModuleError || !updatedModule) {
+        console.error("[POST /api/modules] Update error:", updateModuleError);
+        return NextResponse.json(
+          { success: false, error: updateModuleError?.message || "Gagal memperbarui modul ajar." },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        module: updatedModule,
+        message: "Modul ajar berhasil disimpan ke cloud.",
+      });
+    }
+
+    const insertModuleWithId = (targetId: string) =>
+      supabase
+        .from("modules")
+        .insert({
+          id: targetId,
+          user_id: userId,
+          ...baseFields,
+          structured_data: withCanonicalModuleId(structuredData, targetId),
+        })
+        .select()
+        .single();
+
+    const firstTargetId = saveAction.id || crypto.randomUUID();
+    let { data: newModule, error: insertModuleError } = await insertModuleWithId(firstTargetId);
+
+    // Jika UUID klien bertabrakan di bawah RLS (dimiliki user lain), buat UUID baru di server.
+    if (insertModuleError?.code === "23505" && saveAction.id) {
+      ({ data: newModule, error: insertModuleError } = await insertModuleWithId(crypto.randomUUID()));
+    }
 
     if (insertModuleError || !newModule) {
       console.error("[POST /api/modules] Insert error:", insertModuleError);
