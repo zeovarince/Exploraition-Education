@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import Link from "next/link";
 import { ShieldCheck, Lock } from "lucide-react";
+import { getPageMetadata } from "@/lib/seo/metadata";
+
+export const metadata: Metadata = getPageMetadata("/kebijakan-privasi");
 
 export default function KebijakanPrivasiPage() {
   return (

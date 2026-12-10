@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import Link from "next/link";
 import { FileText, AlertCircle } from "lucide-react";
+import { getPageMetadata } from "@/lib/seo/metadata";
+
+export const metadata: Metadata = getPageMetadata("/syarat-ketentuan");
 
 export default function SyaratKetentuanPage() {
   return (
