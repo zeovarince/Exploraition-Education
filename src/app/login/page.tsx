@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { createClient } from "@supabase/supabase-js";
 import { ArrowRight, Mail, Lock, Eye, EyeOff, User, Check } from "lucide-react";
+import { translateAuthErrorMessage, validateAuthForm } from "@/lib/auth/login-validation";
 
 /* ------------------------------------------------------------------ */
 /* Lazy Supabase client                                                  */
@@ -179,37 +180,51 @@ function FormPanel({ mode, onToggle, contentVisible }: FormPanelProps) {
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedEmail = email.trim();
+    const trimmedName = name.trim();
+    const validationError = validateAuthForm({
+      mode,
+      email: trimmedEmail,
+      password,
+      name: trimmedName,
+      agreedToTerms,
+    });
+    if (validationError) {
+      setAuthError(validationError);
+      return;
+    }
+
     setLoading(true);
     setAuthError(null);
     try {
       const client = getSupabaseClient();
       if (mode === "masuk") {
-        const { data, error } = await client.auth.signInWithPassword({ email, password });
+        const { data, error } = await client.auth.signInWithPassword({ email: trimmedEmail, password });
         if (error) {
-          throw new Error(
-            error.message.includes("Invalid login credentials")
-              ? "Email atau kata sandi tidak cocok."
-              : error.message
-          );
+          throw new Error(translateAuthErrorMessage(error.message));
         }
-        const isDemo = email.includes("demo");
-        const userName = data?.user?.user_metadata?.full_name || (isDemo ? "Guru Demo Modulin" : email.split("@")[0]);
+        const isDemo = trimmedEmail.includes("demo");
+        const userName = data?.user?.user_metadata?.full_name || (isDemo ? "Guru Demo Modulin" : trimmedEmail.split("@")[0]);
         localStorage.setItem("modulin_user_name", userName);
-        localStorage.setItem("modulin_user_email", email);
+        localStorage.setItem("modulin_user_email", trimmedEmail);
         localStorage.setItem("modulin_user_role", isDemo ? "Pendidik (Akun Demo)" : "Guru Pengajar");
         localStorage.setItem("modulin_logged_in", "true");
         window.location.href = callbackUrl;
       } else {
         const { error } = await client.auth.signUp({
-          email,
+          email: trimmedEmail,
           password,
-          options: { data: { full_name: name } },
+          options: { data: { full_name: trimmedName } },
         });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(translateAuthErrorMessage(error.message));
         setAuthError("Pendaftaran berhasil. Silakan cek email kamu atau masuk langsung.");
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Terjadi kesalahan. Coba lagi.");
+      setAuthError(
+        err instanceof Error
+          ? translateAuthErrorMessage(err.message)
+          : "Terjadi kesalahan. Coba lagi."
+      );
     } finally {
       setLoading(false);
     }
@@ -289,7 +304,7 @@ function FormPanel({ mode, onToggle, contentVisible }: FormPanelProps) {
           </p>
 
           {/* Form */}
-          <form onSubmit={handleEmailAuth} className="space-y-4">
+          <form onSubmit={handleEmailAuth} noValidate className="space-y-4">
             {/* Name — Daftar only */}
             {!isMasuk && (
               <InputField
