@@ -78,7 +78,7 @@ export default function StepGenerate({
         try {
           result = (await response.json()) as LkpdGenerateResponse;
         } catch {
-          throw new Error("Respons server tidak dapat dibaca. Coba lagi.");
+          throw new Error("Terjadi kendala saat membaca respons layanan. Silakan coba lagi.");
         }
 
         if (!active) return;
@@ -180,7 +180,7 @@ export default function StepGenerate({
           </div>
 
           <h2 className="font-display text-[26px] sm:text-[28px] font-semibold text-[#1a1917] mb-3 tracking-[-0.5px]">
-            AI sedang menyusun LKPD
+            Modulin sedang menyusun LKPD
           </h2>
           <p className="text-[#2a7d6e] font-medium text-[15px] mb-2">
             {getGenerateStatus(elapsed)}

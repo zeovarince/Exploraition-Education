@@ -125,7 +125,7 @@ export async function authorizeAssessmentRequest(
     return {
       ok: false,
       status: 401,
-      error: "Masuk dengan akun Google atau email untuk memakai generator AI. Akun demo hanya dapat menyusun kisi-kisi dan mengedit draf.",
+      error: "Masuk dengan akun Google atau email untuk menyusun paket soal otomatis. Akun demo hanya dapat menyusun kisi-kisi dan mengedit draf.",
     };
   }
 

@@ -58,23 +58,23 @@ export default function KebijakanPrivasiPage() {
           </p>
           <ul className="list-disc pl-6 mb-4 space-y-2 text-[#444340]">
             <li>Menyediakan dan memastikan aplikasi Modulin berjalan lancar setiap saat.</li>
-            <li>Menyesuaikan hasil tulisan AI (*Artificial Intelligence*) agar lebih pas dengan konteks dan gaya mengajar Anda di kelas.</li>
+            <li>Menyesuaikan rancangan perangkat ajar agar lebih selaras dengan konteks dan gaya mengajar Anda di kelas.</li>
             <li>Melindungi akun Anda dari akses yang tidak sah atau penyalahgunaan.</li>
           </ul>
 
-          <h2 className="text-2xl font-semibold mt-8 mb-4">4. Privasi Berlapis pada Penggunaan AI</h2>
+          <h2 className="text-2xl font-semibold mt-8 mb-4">4. Perlindungan Privasi Materi Ajar</h2>
           <div className="bg-[#faf8f4] border-l-4 border-[#d4940a] p-4 my-6 rounded-r-md">
             <p className="m-0 text-[#444340] font-medium flex items-start gap-3">
               <Lock className="text-[#d4940a] shrink-0 mt-0.5" size={20} />
               <span>
-                <strong>Perlindungan Data AI:</strong> Semua instruksi (*prompt*) dan materi yang Anda masukkan <strong>tidak akan pernah digunakan</strong> untuk melatih model AI publik secara massal. Data Anda aman dan hanya diakses oleh Anda dalam sesi kerja Anda sendiri.
+                <strong>Perlindungan Data Guru:</strong> Semua materi, identitas pembelajaran, dan dokumen yang Anda masukkan hanya diproses untuk menyusun perangkat ajar Anda sendiri dan <strong>tidak akan pernah digunakan</strong> untuk kepentingan lain. Data Anda terjaga dan hanya diakses dalam sesi kerja Anda.
               </span>
             </p>
           </div>
 
           <h2 className="text-2xl font-semibold mt-8 mb-4">5. Keamanan dan Kerahasiaan Pihak Ketiga</h2>
           <p>
-            Modulin <strong>tidak akan pernah menjual atau menyewakan</strong> data pribadi Anda kepada pihak mana pun. Kami hanya membagikan data teknis dengan penyedia infrastruktur tepercaya (seperti layanan peladen *cloud* dan API pemrosesan bahasa) semata-mata agar aplikasi dapat beroperasi, dan mereka terikat oleh perjanjian kerahasiaan data yang sangat ketat.
+            Modulin <strong>tidak akan pernah menjual atau menyewakan</strong> data pribadi Anda kepada pihak mana pun. Kami hanya memanfaatkan infrastruktur komputasi awan yang aman dan tepercaya semata-mata agar layanan dapat beroperasi dengan andal, dengan standar kerahasiaan data yang ketat.
           </p>
         </div>
       </main>

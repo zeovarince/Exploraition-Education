@@ -712,7 +712,7 @@ export default function LandingPage() {
                         "Format resmi BSKAP, siap supervisi pengawas",
                         "15 menit dari input hingga dokumen siap unduh",
                         "CP dan TP selaras otomatis berdasarkan fase dan kelas",
-                        "Rubrik asesmen tergenerate sesuai model pembelajaran",
+                        "Rubrik asesmen tersusun otomatis sesuai model pembelajaran",
                       ].map((item, index) => (
                         <li
                           key={index}

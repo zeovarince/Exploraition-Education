@@ -293,7 +293,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error:
-            "Layanan AI belum dikonfigurasi di server (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, AZURE_FOUNDRY_API_KEY, atau OPENROUTER_API_KEY).",
+            "Layanan penyusunan dokumen belum aktif. Silakan hubungi tim pengelola Modulin.",
         },
         { status: 500 }
       );

@@ -1,7 +1,7 @@
 {
   "name": "Modulin",
   "short_name": "Modulin",
-  "description": "Buat modul ajar Kurikulum Merdeka dengan AI",
+  "description": "Buat modul ajar Kurikulum Merdeka dengan cepat dan rapi",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#faf8f4",

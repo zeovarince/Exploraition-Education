@@ -42,7 +42,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     if (!hasAnyAssessmentProvider()) {
       return json(
-        { success: false, error: "Layanan AI belum dikonfigurasi di server (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, atau OPENROUTER_API_KEY)." },
+        { success: false, error: "Layanan penyusunan dokumen belum aktif. Silakan hubungi tim pengelola Modulin." },
         500
       );
     }
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           status: "error",
           errorMessage: "aborted",
         });
-        return json({ success: false, error: "Permintaan generasi dibatalkan." }, 499);
+        return json({ success: false, error: "Penyusunan asesmen dibatalkan." }, 499);
       }
       if (error instanceof Error && error.name === "AssessmentFailoverError") {
         const failover = error as Error & { statusCode: number; attempts: AssessmentFailoverAttempt[] };
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         status: "error",
         errorMessage: "server_error",
       });
-      return json({ success: false, error: "Terjadi kesalahan server saat menyusun asesmen. Draf yang tersimpan tidak berubah." }, 500);
+      return json({ success: false, error: "Terjadi kendala saat menyusun asesmen. Draf yang tersimpan tidak berubah." }, 500);
     }
   } finally {
     access.release();

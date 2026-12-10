@@ -153,7 +153,7 @@ function ModelSelect({
           Pilih Model Pembelajaran
         </h1>
         <p className="text-[#444340] text-[16px] font-medium mb-6 max-w-2xl mx-auto leading-relaxed">
-          Model menentukan alur kegiatan pembelajaran yang akan disusun AI. Baca karakteristik
+          Model menentukan alur kegiatan pembelajaran yang akan disusun Modulin. Baca karakteristik
           tiap model, lalu pilih yang paling sesuai dengan materi bab Anda.
         </p>
 
@@ -360,7 +360,7 @@ function IdentityForm({
           Identitas Perangkat Ajar
         </h1>
         <p className="text-[#444340] text-[16px] font-medium mb-8 leading-relaxed max-w-2xl mx-auto">
-          Data ini menjadi konteks bagi AI. Fase terisi otomatis dari jenjang dan kelas.{" "}
+          Data ini menjadi acuan penyusunan modul Anda. Fase terisi otomatis dari jenjang dan kelas.{" "}
           <span className="text-[#2a7d6e] font-bold">Model: {modelName}</span>
         </p>
       </div>
@@ -787,7 +787,7 @@ function Generate({
           </div>
 
           <h2 className="font-display text-[28px] font-semibold text-[#1a1917] mb-3 tracking-[-0.5px]">
-            AI sedang menyusun modul Anda
+            Modulin sedang menyusun modul Anda
           </h2>
           <p className="text-[#2a7d6e] font-medium text-[15px] mb-2">{loadingStep}</p>
           <p className="text-[#6b6862] text-[13px]">

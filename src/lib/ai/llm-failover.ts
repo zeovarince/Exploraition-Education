@@ -454,7 +454,7 @@ function chatUrlFor(provider: ChatProvider, env: Env): string {
 
 async function callChatCompletion(request: ChatRequest): Promise<{ text: string; tokensUsed?: number }> {
   const url = chatUrlFor(request.provider, request.env);
-  if (!url) throw new ProviderHttpError(500, "Endpoint layanan AI belum dikonfigurasi.");
+  if (!url) throw new ProviderHttpError(500, "Layanan penyusunan dokumen belum dikonfigurasi.");
 
   const body: Record<string, unknown> = {
     model: request.model,
@@ -766,7 +766,7 @@ export async function callAssessmentLlmWithFailover<T>(
   const configured = providers.some((entry) => entry.configured);
   if (!configured) {
     throw new AssessmentFailoverError(
-      "Layanan AI belum dikonfigurasi di server (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, AZURE_FOUNDRY_API_KEY, atau OPENROUTER_API_KEY).",
+      "Layanan penyusunan dokumen belum aktif. Silakan hubungi tim pengelola Modulin.",
       500,
       attempts
     );
@@ -778,13 +778,13 @@ export async function callAssessmentLlmWithFailover<T>(
   );
   if (!hadUpstreamError && attempts.some((attempt) => attempt.status === "schema_failed")) {
     throw new AssessmentFailoverError(
-      "Semua layanan AI mengembalikan struktur output yang tidak valid. Coba lagi atau sederhanakan permintaan.",
+      "Sistem belum berhasil menyusun struktur dokumen yang sesuai. Silakan coba lagi atau sederhanakan permintaan.",
       502,
       attempts
     );
   }
   throw new AssessmentFailoverError(
-    "Semua layanan AI sedang tidak tersedia atau melewati batas kuota. Coba lagi beberapa saat lagi.",
+    "Layanan penyusunan sedang sibuk. Silakan tunggu beberapa saat lalu coba lagi.",
     503,
     attempts
   );

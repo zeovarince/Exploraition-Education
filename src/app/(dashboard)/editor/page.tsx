@@ -279,7 +279,7 @@ export default function EditorPage() {
       if (resData.module?.id) {
         localStorage.setItem("modulin_active_id", resData.module.id);
       }
-      showToast("Modul berhasil disimpan ke cloud database.");
+      showToast("Modul berhasil disimpan ke cloud.");
     } catch (err: any) {
       console.warn("Save cloud error:", err);
       showToast(err?.message || "Gagal menyimpan ke cloud. Pastikan sudah login.");
@@ -316,7 +316,7 @@ export default function EditorPage() {
       });
 
       if (!res.ok) {
-        throw new Error("Gagal meng-generate file DOCX dari server.");
+        throw new Error("Gagal menyiapkan dokumen Word (.docx). Silakan coba lagi.");
       }
 
       const blob = await res.blob();
@@ -410,7 +410,7 @@ export default function EditorPage() {
                   onClick={handleSaveToCloud}
                   disabled={isSavingCloud}
                   className="text-[12px] border border-surface-dark-soft rounded-md px-3 py-1.5 hover:bg-surface-dark-soft transition-colors bg-surface-dark-elevated text-on-dark flex items-center gap-1.5 cursor-pointer font-sans disabled:opacity-50"
-                  title="Simpan perubahan ke cloud database"
+                  title="Simpan perubahan ke cloud"
                 >
                   {isSavingCloud ? <Loader2 size={14} className="animate-spin text-primary" /> : <Save size={14} className="text-primary" />}
                   <span>{isSavingCloud ? "Menyimpan..." : "Simpan"}</span>

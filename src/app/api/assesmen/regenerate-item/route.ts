@@ -40,7 +40,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     if (!hasAnyAssessmentProvider()) {
       return json(
-        { success: false, error: "Layanan AI belum dikonfigurasi di server (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, atau OPENROUTER_API_KEY)." },
+        { success: false, error: "Layanan penyusunan dokumen belum aktif. Silakan hubungi tim pengelola Modulin." },
         500
       );
     }
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         status: "error",
         errorMessage: "server_error",
       });
-      return json({ success: false, error: "Terjadi kesalahan server saat membuat ulang butir. Butir lama tetap utuh." }, 500);
+      return json({ success: false, error: "Terjadi kendala saat membuat ulang butir. Butir lama tetap utuh." }, 500);
     }
   } finally {
     access.release();

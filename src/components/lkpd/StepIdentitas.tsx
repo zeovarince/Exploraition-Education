@@ -208,7 +208,7 @@ export default function StepIdentitas({
           Identitas &amp; Konteks LKPD
         </h1>
         <p className="text-[#444340] text-[15px] font-medium max-w-2xl mx-auto leading-relaxed">
-          Data ini menjadi konteks bagi AI. Fase terisi otomatis dari jenjang
+          Data ini menjadi acuan penyusunan LKPD Anda. Fase terisi otomatis dari jenjang
           dan kelas, tetapi masih bisa kamu sesuaikan.
         </p>
         {sumberJudul && (

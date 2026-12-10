@@ -125,7 +125,7 @@ Silakan berikan jawaban komprehensif, faktual, dan sertakan rujukan dokumen yang
     console.error("Error in querySAASAssistant:", error instanceof Error ? error.name : "unknown");
     return {
       query,
-      answer: `Terjadi kendala saat menghubungi AI service: ${error instanceof Error ? error.message : "Unknown error"}`,
+      answer: `Terjadi kendala saat memproses pertanyaan: ${error instanceof Error ? error.message : "Silakan coba lagi."}`,
       sources,
       model: GEMINI_ASSESSMENT_MODELS[0],
       attempts: error instanceof AssessmentFailoverError ? error.attempts : undefined,

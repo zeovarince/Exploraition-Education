@@ -108,7 +108,7 @@ function formatZodIssues(error: z.ZodError): string[] {
   });
 }
 
-const CONSENT_ERROR = "Persetujuan privasi pengiriman data ke AI wajib dicentang.";
+const CONSENT_ERROR = "Persetujuan privasi penyusunan asesmen wajib dicentang.";
 
 function sumCounts(counts: AssessmentGenerationCounts): number {
   return ASSESSMENT_QUESTION_KINDS.reduce((total, kind) => total + counts[kind], 0);

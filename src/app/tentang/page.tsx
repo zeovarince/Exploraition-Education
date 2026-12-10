@@ -12,7 +12,7 @@ import { supabase } from "@/lib/supabase/client";
 const TENTANG_FAQS = [
   {
     q: "Apa itu Modulin?",
-    a: "Modulin adalah platform cerdas berbasis AI yang dirancang khusus untuk membantu Guru Indonesia menyusun Modul Ajar dan RPP berstandar Kurikulum Merdeka secara otomatis, cepat, dan presisi."
+    a: "Modulin adalah platform penyusun perangkat ajar cerdas yang dirancang khusus untuk membantu Guru Indonesia menyusun Modul Ajar dan RPP berstandar Kurikulum Merdeka secara otomatis, cepat, dan presisi."
   },
   {
     q: "Siapa yang membuat Modulin?",
@@ -24,7 +24,7 @@ const TENTANG_FAQS = [
   },
   {
     q: "Apakah Modulin dapat disunting secara manual?",
-    a: "Ya! Setelah AI menyusun draf modul, Anda memiliki akses penuh ke Editor Teks Instan untuk menambah, mengurangi, atau memodifikasi tabel & komponen sesuai kebutuhan kelas."
+    a: "Ya! Setelah Modulin menyusun draf modul, Anda memiliki akses penuh ke Editor Teks Instan untuk menambah, mengurangi, atau memodifikasi tabel & komponen sesuai kebutuhan kelas."
   }
 ];
 
@@ -43,7 +43,7 @@ const NILAI_UTAMA = [
   },
   {
     icon: Sparkles,
-    title: "Efisiensi Berbasis AI",
+    title: "Efisiensi Penyusunan Otomatis",
     desc: "Memangkas durasi penyusunan dokumen dari hitungan jam menjadi hitungan menit tanpa mengurangi keakuratan substansi."
   },
   {

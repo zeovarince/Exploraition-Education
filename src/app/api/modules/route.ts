@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           authenticated: false,
-          error: "Harap login terlebih dahulu untuk menyimpan modul ke cloud database.",
+          error: "Harap masuk terlebih dahulu untuk menyimpan modul ke cloud.",
         },
         { status: 401 }
       );
@@ -212,7 +212,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       module: newModule,
-      message: "Modul ajar berhasil disimpan ke cloud database.",
+      message: "Modul ajar berhasil disimpan ke cloud.",
     });
   } catch (error: unknown) {
     console.error("[POST /api/modules] Exception:", error);

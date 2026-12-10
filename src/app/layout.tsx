@@ -23,12 +23,12 @@ export const metadata: Metadata = {
     template: SITE_TITLE_TEMPLATE,
   },
   description:
-    "Buat modul ajar lengkap sesuai Kurikulum Merdeka dalam hitungan menit. AI yang memahami PBL, PjBL, Discovery Learning, dan model pembelajaran lainnya.",
+    "Buat modul ajar lengkap sesuai Kurikulum Merdeka dalam hitungan menit. Mendukung PBL, PjBL, Discovery Learning, LKPD, dan Asesmen siap cetak.",
   keywords: [
     "modul ajar",
     "kurikulum merdeka",
-    "AI guru",
-    "generator modul",
+    "perangkat ajar guru",
+    "penyusun modul",
     "RPP",
     "pendidikan Indonesia",
   ],

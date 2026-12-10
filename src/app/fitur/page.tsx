@@ -51,7 +51,7 @@ const FITUR_UTAMA = [
     badge: "Fleksibel",
     title: "Editor Modul Instan",
     desc: "Anda bisa langsung merevisi hasil, menambah baris tabel, atau mengubah gaya bahasa langsung dari editor visual.",
-    details: ["Real-time TipTap Editor", "Format Teks Kaya", "Autosave Ke Memori Lokal"]
+    details: ["Editor Teks Visual Instan", "Format Teks Kaya", "Simpan Otomatis di Perangkat"]
   },
   {
     id: "multi-export",
@@ -59,7 +59,7 @@ const FITUR_UTAMA = [
     badge: "Multiformat",
     title: "Ekspor Word & PDF",
     desc: "Satu klik untuk mengunduh dokumen .docx yang rapi tanpa merusak tata letak margin dan font standar kedinasan.",
-    details: ["Formatting Native Word", "Pratinjau PDF Langsung", "Bebas Watermark"]
+    details: ["Format Siap Pakai Word", "Pratinjau PDF Langsung", "Bebas Watermark"]
   },
   {
     id: "pedagogic-models",
@@ -224,7 +224,7 @@ export default function FiturPage() {
             <div className="bg-[#282623] rounded-xl border border-[#383531] p-6 max-w-2xl mx-auto shadow-2xl">
               <div className="flex items-center justify-between border-b border-[#383531] pb-3 mb-4 text-xs">
                 <span className="text-[#2a7d6e] font-mono font-medium flex items-center gap-2">
-                  <FileCheck size={16} /> Modulin System Core
+                  <FileCheck size={16} /> Sistem Inti Modulin
                 </span>
                 <span className="text-[10px] bg-[#2a7d6e]/20 text-[#2a7d6e] px-2.5 py-0.5 rounded border border-[#2a7d6e]/30">
                   Sistem Aktif

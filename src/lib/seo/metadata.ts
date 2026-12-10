@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const DEFAULT_SITE_TITLE =
-  "Modulin - Generator Modul Ajar AI untuk Kurikulum Merdeka";
+  "Modulin - Penyusun Modul Ajar Kurikulum Merdeka";
 export const SITE_TITLE_TEMPLATE = "%s | Modulin";
 
 export interface PageMetaConfig {
@@ -16,7 +16,7 @@ export const PAGE_METADATA = {
   "/": {
     title: DEFAULT_SITE_TITLE,
     description:
-      "Buat modul ajar lengkap sesuai Kurikulum Merdeka dalam hitungan menit. AI yang memahami PBL, PjBL, Discovery Learning, dan model pembelajaran lainnya.",
+      "Buat modul ajar lengkap sesuai Kurikulum Merdeka dalam hitungan menit. Mendukung PBL, PjBL, Discovery Learning, LKPD, dan Asesmen siap cetak.",
     indexable: true,
     priority: 1,
     changeFrequency: "weekly",
@@ -48,7 +48,7 @@ export const PAGE_METADATA = {
   "/kebijakan-privasi": {
     title: "Kebijakan Privasi",
     description:
-      "Kebijakan privasi dan perlindungan data pengguna pada platform generator perangkat ajar AI Modulin.",
+      "Kebijakan privasi dan perlindungan data pengguna pada platform penyusun perangkat ajar Modulin.",
     indexable: true,
     priority: 0.4,
     changeFrequency: "yearly",
@@ -56,7 +56,7 @@ export const PAGE_METADATA = {
   "/syarat-ketentuan": {
     title: "Syarat & Ketentuan",
     description:
-      "Syarat layanan dan ketentuan penggunaan generator perangkat ajar AI Modulin.",
+      "Syarat layanan dan ketentuan penggunaan platform penyusun perangkat ajar Modulin.",
     indexable: true,
     priority: 0.4,
     changeFrequency: "yearly",

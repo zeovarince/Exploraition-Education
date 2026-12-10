@@ -85,7 +85,7 @@ export function validateLkpdIdentity(
     errors.fase = "Pilih fase.";
   }
   if (identity.materi.trim().length < 3) {
-    errors.materi = "Materi minimal 3 karakter agar AI memahami topik.";
+    errors.materi = "Materi minimal 3 karakter agar topik dapat disusun dengan tepat.";
   }
   if (!/^\d{4}\/\d{4}$/.test(identity.tahunAjaran.trim())) {
     errors.tahunAjaran = "Format tahun ajaran harus YYYY/YYYY.";

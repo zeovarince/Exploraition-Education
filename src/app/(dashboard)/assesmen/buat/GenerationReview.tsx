@@ -5,6 +5,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { AlignmentType, BorderStyle, Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import { AlertCircle, ArrowLeft, Check, ChevronRight, CircleCheck, Download, FileText, History, Plus, RefreshCw, Save, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { saveAssessmentHistory } from "@/lib/assesmen/history";
+import { filterUserFacingWarnings } from "@/lib/assesmen/user-copy";
 import { supabase } from "@/lib/supabase/client";
 import type {
   ApprovedVersion,
@@ -42,13 +43,6 @@ const QUESTION_LABELS: Record<AssessmentQuestionKind, string> = {
   pg_kompleks: "Pilihan ganda kompleks",
   menjodohkan: "Menjodohkan",
   esai: "Esai",
-};
-const PROVIDER_LABELS: Record<AssessmentGenerationMeta["provider"], string> = {
-  gemini: "Google Gemini",
-  groq: "Groq",
-  nvidia: "NVIDIA",
-  foundry: "Microsoft Foundry",
-  openrouter: "OpenRouter",
 };
 const roundPoints = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const EXPORT_LABELS: Record<ExportKind, string> = {
@@ -303,7 +297,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(stored));
     } catch {
-      setEditorNotice("Penyimpanan lokal penuh atau tidak tersedia. Draf mungkin tidak tersimpan di browser ini.");
+      setEditorNotice("Ruang penyimpanan perangkat penuh atau tidak tersedia. Draf mungkin tidak tersimpan otomatis.");
     }
   }, [assessmentStatus, generationError, generationStatus, items, lastGeneration, loadedKey, storageKey, versionNumber, versions]);
 
@@ -381,7 +375,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
       if (!response.ok || !data.success || !isValidQuestionList(data.items) || !data.provider) {
         // Gagal: items, versi, dan draf lokal tidak disentuh.
         setGenerationStatus("failed");
-        setGenerationError(data.error || "Generasi AI gagal (HTTP " + response.status + ").");
+        setGenerationError(data.error || "Penyusunan draf soal belum berhasil. Silakan coba lagi beberapa saat.");
         return;
       }
       const generated = data.items;
@@ -412,7 +406,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) return;
       setGenerationStatus("failed");
-      setGenerationError("Koneksi ke server terputus. Periksa jaringan lalu coba lagi.");
+      setGenerationError("Koneksi terputus. Periksa sambungan internet Anda lalu coba lagi.");
     } finally {
       if (generationAbort.current === controller) generationAbort.current = null;
     }
@@ -437,7 +431,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
   async function regenerateQuestion(item: AssessmentQuestion) {
     if (regeneratingItemId) return;
     if (!aiConsent) {
-      setEditorNotice("Centang persetujuan privasi AI terlebih dahulu sebelum membuat ulang butir.");
+      setEditorNotice("Centang persetujuan pemrosesan draf terlebih dahulu sebelum membuat ulang butir.");
       return;
     }
     if (!item.chapter.trim() || !item.indicator.trim() || !(item.points > 0)) {
@@ -473,15 +467,15 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
       if (controller.signal.aborted) return;
       const replacement = data.item;
       if (!response.ok || !data.success || !replacement || !isValidQuestionList([replacement])) {
-        setEditorNotice("Soal " + item.number + " gagal dibuat ulang: " + (data.error || "HTTP " + response.status) + " Butir lama tetap utuh.");
+        setEditorNotice("Soal " + item.number + " belum berhasil diperbarui: " + (data.error || "Silakan coba lagi.") + " Butir lama tetap utuh.");
         return;
       }
       setItems((previous) => previous.map((current) => current.id === item.id
         ? { ...replacement, id: item.id, number: current.number, reviewed: false }
         : current));
       setAssessmentStatus("NEEDS_REVIEW");
-      const providerLabel = data.provider ? PROVIDER_LABELS[data.provider] : "AI";
-      setEditorNotice("Soal " + item.number + " dibuat ulang oleh " + providerLabel + (data.model ? " (" + data.model + ")" : "") + ". Tinjau isinya sebelum menandai sudah ditinjau." + (data.warnings?.length ? " " + data.warnings.join(" ") : ""));
+      const teacherWarnings = filterUserFacingWarnings(data.warnings);
+      setEditorNotice("Soal " + item.number + " berhasil diperbarui. Silakan tinjau kembali isinya sebelum menandai sudah ditinjau." + (teacherWarnings.length ? " " + teacherWarnings.join(" ") : ""));
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) return;
       setEditorNotice("Soal " + item.number + " gagal dibuat ulang karena koneksi terputus. Butir lama tetap utuh.");
@@ -517,7 +511,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
       status: "APPROVED",
       updatedAt: snapshot.savedAt,
     });
-    setEditorNotice("Versi " + versionNumber + " disetujui dan disimpan di browser ini.");
+    setEditorNotice("Versi " + versionNumber + " disetujui dan tersimpan di perangkat ini.");
   }
 
   function beginRevision(sourceItems = items) {
@@ -580,13 +574,13 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
     <div className="space-y-5">
       {step === 4 && <section className="space-y-5 rounded-2xl border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <StepTitle number="04" title="Generasi soal dan validasi" detail="Periksa ringkasan input, berikan persetujuan, lalu minta AI menyusun draf soal, kunci, rubrik, dan kisi-kisi." />
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#c8d9d4] bg-[#f3f8f6] px-3 py-1.5 text-[11px] font-semibold text-[#246b5e]"><Sparkles size={13} />AI + RAG · Failover multi-LLM</span>
+          <StepTitle number="04" title="Penyusunan soal dan validasi" detail="Periksa ringkasan input, berikan persetujuan, lalu mulai penyusunan draf soal, kunci jawaban, rubrik, dan kisi-kisi." />
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#c8d9d4] bg-[#f3f8f6] px-3 py-1.5 text-[11px] font-semibold text-[#246b5e]"><Sparkles size={13} />Penyusunan Terstruktur · Kurikulum Merdeka</span>
         </div>
 
         <div className="flex gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 text-xs leading-5 text-[#416b60]">
           <Sparkles size={17} className="mt-0.5 shrink-0" />
-          <p>Server menyusun draf per kelompok maksimal 8 soal berdasarkan aturan asesmen dan {input.sourceMode === "manual" ? "materi serta indikator kisi-kisi yang Anda isi" : "potongan materi dari Modul/LKPD terpilih"}. Nomor, tipe, indikator, dan skor dikunci server sesuai kisi-kisi. Bila layanan utama sibuk, sistem otomatis beralih ke layanan cadangan. Paket besar bisa membutuhkan 20–60 detik.</p>
+          <p>Modulin menyusun draf soal secara bertahap sesuai aturan asesmen dan {input.sourceMode === "manual" ? "materi serta indikator kisi-kisi yang Anda isi" : "materi dari Modul/LKPD yang Anda pilih"}. Nomor, bentuk soal, indikator, dan pembobotan skor mengikuti kisi-kisi Anda secara konsisten. Untuk paket berjumlah banyak, proses ini membutuhkan sekitar 20–60 detik.</p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -609,7 +603,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
         <div className="rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#246b5e]"><ShieldCheck size={17} />Validasi sebelum mulai</div>
           <ul className="mt-2 space-y-1 text-xs leading-5 text-[#416b60]">
-            <li>• {input.rows.length} baris kisi-kisi sudah diteruskan ke kontrak generasi.</li>
+            <li>• {input.rows.length} baris kisi-kisi siap digunakan sebagai acuan penyusunan soal.</li>
             <li>• Jumlah permintaan {totalPlanned}; total skor {input.maxPoints} dan aturan PG kompleks {input.complexScoring === "all_or_nothing" ? "semua-benar" : "parsial tanpa skor negatif"}.</li>
             <li>• Setiap soal akan membawa indikator serta referensi Modul/LKPD atau label Buat Sendiri.</li>
           </ul>
@@ -617,13 +611,13 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
         <AiConsent checked={aiConsent} disabled={generationStatus === "generating"} sourceMode={input.sourceMode} sourceCount={input.sources.length} onChange={setAiConsent} />
 
-        {generationError && <div role="alert" className="flex gap-3 rounded-xl border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]"><AlertCircle size={18} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Generasi AI gagal</p><p className="mt-1 text-xs leading-5">{generationError} Draf yang sebelumnya tersimpan tidak berubah; Anda dapat mencoba lagi.</p></div></div>}
+        {generationError && <div role="alert" className="flex gap-3 rounded-xl border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]"><AlertCircle size={18} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Penyusunan soal belum berhasil</p><p className="mt-1 text-xs leading-5">{generationError} Draf yang sebelumnya tersimpan tidak berubah; Anda dapat mencoba lagi.</p></div></div>}
         {items.length > 0 && generationStatus === "failed" && <button type="button" onClick={() => setStep(5)} className="rounded-lg border border-[#c8d9d4] px-3 py-2 text-xs font-semibold text-[#246b5e]">Buka draf tersimpan ({items.length} soal)</button>}
-        {items.length > 0 && generationStatus !== "generating" && <p className="text-[11px] leading-5 text-[#77736c]">Generasi ulang penuh akan mengganti {items.length} butir draf saat ini setelah berhasil. Versi yang sudah disetujui tetap ada di riwayat.</p>}
+        {items.length > 0 && generationStatus !== "generating" && <p className="text-[11px] leading-5 text-[#77736c]">Penyusunan ulang penuh akan mengganti {items.length} butir draf saat ini setelah berhasil. Versi yang sudah disetujui tetap tersimpan di riwayat.</p>}
 
         <div className="flex flex-col-reverse justify-between gap-2 border-t border-[#ebe5db] pt-4 sm:flex-row">
           <button type="button" disabled={generationStatus === "generating"} onClick={onBackToBlueprint} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862] disabled:opacity-50"><ArrowLeft size={16} />Kembali ke kisi-kisi</button>
-          <button type="button" disabled={generationStatus === "generating" || !aiConsent || !input.rows.length || !totalPlanned} onClick={() => void startAiGeneration()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{generationStatus === "generating" ? "Menyusun soal dengan AI…" : items.length ? "Ulangi generasi AI" : "Mulai generasi AI"}<ChevronRight size={16} /></button>
+          <button type="button" disabled={generationStatus === "generating" || !aiConsent || !input.rows.length || !totalPlanned} onClick={() => void startAiGeneration()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{generationStatus === "generating" ? "Sedang menyusun draf soal…" : items.length ? "Susun ulang draf soal" : "Mulai susun soal"}<ChevronRight size={16} /></button>
         </div>
       </section>}
 
@@ -635,11 +629,14 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
         <div className="flex flex-col gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 sm:flex-row sm:items-start">
           <Save size={17} className="mt-0.5 shrink-0 text-[#246b5e]" />
-          <div className="text-xs leading-5 text-[#416b60]"><p className="font-semibold">Draf tersimpan di browser ini</p><p>Ini penyimpanan lokal, belum tersinkron ke akun/server. Draf dan riwayat versi tetap dipertahankan jika generasi AI gagal.</p></div>
+          <div className="text-xs leading-5 text-[#416b60]"><p className="font-semibold">Draf tersimpan otomatis di perangkat ini</p><p>Perubahan dan riwayat versi Anda tetap terjaga di perangkat ini agar tidak hilang saat proses penyusunan diulang atau terputus.</p></div>
         </div>
         {items.length > 0 && hasPreviewPlaceholder(items)
-          ? <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Draf ini berasal dari pratinjau struktur lama bertanda [CONTOH]. Jalankan generasi AI di tahap 4 atau ganti seluruh teks [CONTOH] sebelum menyetujui.</p></div>
-          : lastGeneration && items.length > 0 && <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><div><p>Draf dihasilkan oleh AI ({PROVIDER_LABELS[lastGeneration.provider] || lastGeneration.provider}{lastGeneration.model ? " / " + lastGeneration.model : ""}) berbasis {lastGeneration.ragCount} rujukan RAG. Periksa setiap butir, kunci, rubrik, dan kutipan sumber sebelum menyetujui.</p>{lastGeneration.warnings && lastGeneration.warnings.length > 0 && <ul className="mt-1 space-y-0.5">{lastGeneration.warnings.map((warning, index) => <li key={index}>• {warning}</li>)}</ul>}</div></div>}
+          ? <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Draf ini masih memuat teks contoh bertanda [CONTOH]. Susun ulang soal pada tahap 4 atau ganti seluruh teks [CONTOH] sebelum menyetujui paket.</p></div>
+          : lastGeneration && items.length > 0 && (() => {
+            const teacherWarnings = filterUserFacingWarnings(lastGeneration.warnings);
+            return <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><div><p>Draf asesmen telah selesai disusun. Mohon periksa kembali setiap butir soal, kunci jawaban, rubrik penilaian, dan kesesuaian materi sebelum menyetujui paket.</p>{teacherWarnings.length > 0 && <ul className="mt-1 space-y-0.5">{teacherWarnings.map((warning, index) => <li key={index}>• {warning}</li>)}</ul>}</div></div>;
+          })()}
         {items.length > 0 && !aiConsent && assessmentStatus !== "APPROVED" && <AiConsent compact checked={aiConsent} disabled={Boolean(regeneratingItemId)} sourceMode={input.sourceMode} sourceCount={input.sources.length} onChange={setAiConsent} />}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -649,7 +646,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
           <Summary label="Versi disetujui" value={versions.length.toString()} />
         </div>
 
-        {items.length === 0 && <div className="rounded-xl border border-dashed border-[#e2dbd0] p-8 text-center"><p className="text-sm font-semibold">Belum ada draf soal.</p><button type="button" onClick={() => setStep(4)} className="mt-3 rounded-lg bg-[#2a7d6e] px-3 py-2 text-xs font-semibold text-white">Buka tahap generasi</button></div>}
+        {items.length === 0 && <div className="rounded-xl border border-dashed border-[#e2dbd0] p-8 text-center"><p className="text-sm font-semibold">Belum ada draf soal.</p><button type="button" onClick={() => setStep(4)} className="mt-3 rounded-lg bg-[#2a7d6e] px-3 py-2 text-xs font-semibold text-white">Buka tahap penyusunan</button></div>}
 
         {items.length > 0 && <>
           <div className={"rounded-xl border p-4 " + (issues.length ? "border-[#f0c9bf] bg-[#fff4f0]" : "border-[#b9d2ca] bg-[#f3f8f6]")}>
@@ -747,7 +744,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
         {editorNotice && <div role="status" className="rounded-lg border border-[#d7e7e2] bg-[#f3f8f6] px-3 py-2.5 text-xs text-[#416b60]">{editorNotice}</div>}
 
         <div className="flex flex-col-reverse justify-between gap-2 border-t border-[#ebe5db] pt-4 sm:flex-row">
-          <button type="button" onClick={() => setStep(4)} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862]"><ArrowLeft size={16} />Ringkasan generasi</button>
+          <button type="button" onClick={() => setStep(4)} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862]"><ArrowLeft size={16} />Ringkasan penyusunan</button>
           {assessmentStatus === "APPROVED"
             ? <button type="button" onClick={() => setStep(6)} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white"><Check size={16} />Pilih keluaran DOCX<ChevronRight size={16} /></button>
             : <button type="button" disabled={!canApprove} onClick={approveVersion} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"><ShieldCheck size={16} />Setujui versi {versionNumber}</button>}
@@ -756,7 +753,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
       {step === 6 && <section className="space-y-5 rounded-2xl border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <StepTitle number="06" title="Ekspor dokumen DOCX" detail="Pilih satu atau beberapa dokumen. Semua berkas dibuat dari snapshot versi yang disetujui." />
+          <StepTitle number="06" title="Ekspor dokumen DOCX" detail="Pilih satu atau beberapa berkas dokumen. Seluruh dokumen disusun berdasarkan versi terakhir yang telah Anda setujui." />
           <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#e9f5ee] px-3 py-1.5 text-[11px] font-semibold text-[#35764d]"><CircleCheck size={13} />V{versionNumber} · {statusLabel}</span>
         </div>
 
@@ -768,7 +765,7 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
             </label>)}
           </div>
 
-          <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>DOCX ini dibuat lokal di browser dari versi yang disetujui. Format dasar memakai kertas Letter, margin 1 inci, dan Times New Roman; penyesuaian ke template final sekolah tetap masuk pekerjaan renderer backend.</p></div>
+          <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Dokumen Word (.docx) disiapkan langsung dari versi yang telah Anda setujui dengan format rapi (kertas Letter, margin 1 inci, huruf Times New Roman) yang mudah disesuaikan kembali dengan kop atau tata letak sekolah Anda.</p></div>
 
           {exportMessage && <div role={exportStatus === "failed" ? "alert" : "status"} className={"rounded-xl border p-4 text-xs leading-5 " + (exportStatus === "failed" ? "border-[#f0c9bf] bg-[#fff4f0] text-[#8c4436]" : exportStatus === "success" ? "border-[#b9d2ca] bg-[#f3f8f6] text-[#246b5e]" : "border-[#e2dbd0] bg-[#faf8f4] text-[#6b6862]")}>{exportMessage}</div>}
 
@@ -796,8 +793,8 @@ function AiConsent({ checked, disabled, sourceMode, sourceCount, compact = false
     : "potongan materi dari " + sourceCount + " Modul/LKPD terpilih, identitas asesmen, serta kisi-kisi";
   return <label className={"flex items-start gap-3 rounded-xl border p-4 " + (checked ? "border-[#b9d2ca] bg-[#f3f8f6]" : "border-[#e2dbd0] bg-[#faf8f4]")}>
     <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2a7d6e]" />
-    <span><span className="flex items-center gap-1.5 text-sm font-semibold text-[#1a1917]"><ShieldCheck size={15} className="text-[#2a7d6e]" />{compact ? "Izinkan pengiriman ke layanan AI untuk Buat ulang butir" : "Persetujuan privasi AI"}</span>
-      <span className="mt-1 block text-xs leading-5 text-[#6b6862]">Saya setuju {what} dikirim ke layanan AI (Google Gemini, dengan cadangan Groq, NVIDIA, dan OpenRouter) hanya untuk menyusun draf ini. Modulin tidak memakai konten ini untuk melatih model, dan OpenRouter dikonfigurasi menolak penyedia yang mengumpulkan data. Seluruh keluaran berstatus draf yang wajib saya tinjau sebelum disetujui.</span></span>
+    <span><span className="flex items-center gap-1.5 text-sm font-semibold text-[#1a1917]"><ShieldCheck size={15} className="text-[#2a7d6e]" />{compact ? "Konfirmasi pemrosesan draf untuk buat ulang butir" : "Persetujuan pemrosesan draf asesmen"}</span>
+      <span className="mt-1 block text-xs leading-5 text-[#6b6862]">Saya menyetujui {what} diproses oleh Modulin semata-mata untuk membantu menyusun draf asesmen ini. Data dan materi yang saya masukkan dijaga kerahasiaannya dan tidak digunakan untuk kepentingan lain di luar penyusunan dokumen ini. Seluruh hasil bersifat draf awal yang akan saya tinjau dan sesuaikan terlebih dahulu sebelum digunakan.</span></span>
   </label>;
 }
 function Summary({ label, value }: { label: string; value: string }) {

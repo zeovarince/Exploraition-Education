@@ -44,14 +44,14 @@ export default function SyaratKetentuanPage() {
 
           <h2 className="text-2xl font-semibold mt-8 mb-4">2. Layanan yang Kami Berikan</h2>
           <p>
-            Modulin adalah asisten pintar berbasis kecerdasan buatan (*Artificial Intelligence* / AI) yang dirancang khusus untuk mempermudah Bapak/Ibu Guru di Indonesia. Kami membantu Anda menyusun dokumen administratif seperti Modul Ajar dan Rencana Pelaksanaan Pembelajaran (RPP) yang selaras dengan panduan resmi Kurikulum Merdeka (BSKAP).
+            Modulin adalah asisten penyusun perangkat ajar digital yang dirancang khusus untuk mempermudah Bapak/Ibu Guru di Indonesia. Kami membantu Anda menyusun dokumen administratif seperti Modul Ajar, LKPD, dan Asesmen yang selaras dengan panduan resmi Kurikulum Merdeka (BSKAP).
           </p>
           
           <div className="bg-[#faf8f4] border-l-4 border-[#c4694e] p-4 my-6 rounded-r-md">
             <p className="m-0 text-[#444340] font-medium flex items-start gap-3">
               <AlertCircle className="text-[#c4694e] shrink-0 mt-0.5" size={20} />
               <span>
-                <strong>Catatan Penting Penggunaan AI:</strong> Hasil tulisan yang dibuat oleh AI Modulin sebaiknya dianggap sebagai <strong>draf awal (rancangan dasar)</strong>. Anda sebagai Guru tetap memegang kendali penuh untuk meninjau, mengubah, dan memastikan bahwa isi modul sudah benar-benar cocok dengan karakteristik dan kebutuhan siswa di kelas Anda.
+                <strong>Catatan Penting Peninjauan Guru:</strong> Hasil dokumen yang disusun oleh Modulin sebaiknya digunakan sebagai <strong>draf awal (rancangan dasar)</strong>. Anda sebagai Guru tetap memegang kendali penuh untuk meninjau, menyesuaikan, dan memastikan bahwa isi perangkat ajar sudah benar-benar cocok dengan karakteristik dan kebutuhan siswa di kelas Anda.
               </span>
             </p>
           </div>
@@ -60,7 +60,7 @@ export default function SyaratKetentuanPage() {
           <ul className="list-disc pl-6 mb-4 space-y-2 text-[#444340]">
             <li>Anda bertanggung jawab menjaga kerahasiaan kata sandi dan keamanan akun Anda sendiri.</li>
             <li>Anda setuju untuk mendaftar dengan informasi identitas yang jujur, akurat, dan lengkap.</li>
-            <li>Demi kenyamanan bersama, kami berhak menangguhkan akun yang terbukti digunakan untuk tindakan melanggar hukum, mengirimkan *spam*, atau membahayakan sistem kami.</li>
+            <li>Demi kenyamanan bersama, kami berhak menangguhkan akun yang terbukti digunakan untuk tindakan melanggar hukum, mengirimkan <em>spam</em>, atau membahayakan sistem kami.</li>
           </ul>
 
           <h2 className="text-2xl font-semibold mt-8 mb-4">4. Hak Cipta Karya Anda</h2>
@@ -70,7 +70,7 @@ export default function SyaratKetentuanPage() {
 
           <h2 className="text-2xl font-semibold mt-8 mb-4">5. Pembaruan Layanan dan Ketentuan</h2>
           <p>
-            Karena Modulin terus berkembang, layanan disediakan "sebagaimana adanya". Sesekali, kami mungkin melakukan perbaikan atau menemukan kendala teknis dari sistem AI kami. Kami juga mungkin memperbarui Syarat & Ketentuan ini agar terus relevan. Setiap perubahan besar akan kami kabarkan langsung melalui surel atau papan pengumuman di dasbor Anda. Terus menggunakan Modulin setelah pembaruan berarti Anda menyetujui ketentuan baru tersebut.
+            Karena Modulin terus berkembang, layanan disediakan &ldquo;sebagaimana adanya&rdquo;. Sesekali, kami mungkin melakukan perbaikan atau menemukan kendala teknis sementara pada layanan kami. Kami juga mungkin memperbarui Syarat &amp; Ketentuan ini agar terus relevan. Setiap perubahan besar akan kami kabarkan langsung melalui surel atau papan pengumuman di dasbor Anda. Terus menggunakan Modulin setelah pembaruan berarti Anda menyetujui ketentuan baru tersebut.
           </p>
         </div>
       </main>
