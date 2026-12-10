@@ -59,6 +59,8 @@ export interface StructuredModulAjarData {
     fase: string;
     kelas: string;
     alokasiWaktu: string;
+    bab?: string;
+    topik?: string;
   };
   tujuanPembelajaran: {
     faseCP: string; // Teks resmi Capaian Pembelajaran / Perkembangan

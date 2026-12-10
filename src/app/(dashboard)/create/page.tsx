@@ -685,6 +685,9 @@ function Generate({
         if (!result.structuredData.informasiUmum.mataPelajaran) {
           result.structuredData.informasiUmum.mataPelajaran = identityData.mapel;
         }
+        if (!result.structuredData.informasiUmum.bab && identityData.bab) {
+          result.structuredData.informasiUmum.bab = identityData.bab;
+        }
 
         const sessionLogo = identityData.schoolLogo || (typeof window !== "undefined" ? sessionStorage.getItem("modulin_school_logo") : null);
         if (sessionLogo) {
@@ -718,6 +721,9 @@ function Generate({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            identitas: {
+              bab: identityData.bab,
+            },
             structuredData,
             htmlContent: fullHtml,
             status: "generated",

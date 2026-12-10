@@ -398,6 +398,12 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       structuredData.informasiUmum.kelas || identitas.kelas || "7";
     structuredData.informasiUmum.alokasiWaktu =
       structuredData.informasiUmum.alokasiWaktu || identitas.alokasiWaktu || "2 x 45 menit";
+    if (typeof identitas.bab === "string" && identitas.bab.trim()) {
+      structuredData.informasiUmum.bab = identitas.bab.trim();
+    }
+    if (typeof identitas.topik === "string" && identitas.topik.trim()) {
+      structuredData.informasiUmum.topik = identitas.topik.trim();
+    }
 
     // Model pembelajaran mengikuti pilihan guru, bukan tebakan AI.
     const chosenModel = MODEL_PEMBELAJARAN.find((model) => model.nama === modelName);

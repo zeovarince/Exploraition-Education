@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAppApiUserContext } from "@/lib/auth/api-user";
+import { resolveModuleDbFields } from "@/lib/modul/module-db-fields";
 
 // 10 Komponen Resmi BSKAP untuk mapping module_sections
 const SECTION_DEFS = [
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { structuredData, htmlContent, status = "draft", title } = body;
+    const { structuredData, htmlContent, status = "draft", title, identitas, bab, topik: rawTopik, judulBab } = body;
 
     if (!structuredData || !structuredData.informasiUmum) {
       return NextResponse.json(
@@ -112,6 +113,14 @@ export async function POST(req: NextRequest) {
 
     const { userId, supabase } = context;
     const info = structuredData.informasiUmum;
+    const { judul_bab, topik } = resolveModuleDbFields({
+      identitas,
+      judulBab,
+      bab,
+      topik: rawTopik,
+      title,
+      structuredData,
+    });
 
     // 1. Dapatkan model_id jika ada di tabel learning_models
     let modelId: string | null = null;
@@ -148,8 +157,8 @@ export async function POST(req: NextRequest) {
         jenjang: info.jenjangSekolah || "SMP",
         fase: info.fase || "D",
         kelas: info.kelas || "7",
-        judul_bab: structuredData.materiAlatBahan?.materiUtama || title || `Bab ${info.kelas}`,
-        topik: structuredData.tujuanPembelajaran?.tujuan?.[0] || null,
+        judul_bab,
+        topik,
         tahun_ajaran: info.tahunPenyusunan || "2026/2027",
         alokasi_waktu: info.alokasiWaktu || "2 x 45 menit",
         status: status,
