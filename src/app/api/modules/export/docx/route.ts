@@ -1,20 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateDocxModulAjar } from "@/lib/export/docx-generator";
 import type { StructuredModulAjarData } from "@/types/modul";
+import { normalizeModulAjarData } from "@/lib/ai/modul-normalize";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const data: StructuredModulAjarData = body?.data || body;
-    const schoolLogo = body?.schoolLogo || data?.schoolLogo;
+    let body: { data?: StructuredModulAjarData; schoolLogo?: string } & Partial<StructuredModulAjarData>;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Body request bukan JSON yang valid." },
+        { status: 400 }
+      );
+    }
+    const rawData = (body?.data || body) as StructuredModulAjarData;
+    const schoolLogo = body?.schoolLogo || rawData?.schoolLogo;
 
-    if (!data || !data.informasiUmum) {
+    if (!rawData || !rawData.informasiUmum) {
       return NextResponse.json(
         { success: false, error: "Data modul tidak valid atau informasi umum kosong." },
         { status: 400 }
       );
     }
 
+    // Data lama dari riwayat bisa berisi objek di daftar teks; seragamkan agar tidak tercetak "[object Object]".
+    const data = normalizeModulAjarData(rawData);
     const docxBuffer = await generateDocxModulAjar(data, { schoolLogo });
 
     const safeTitle = (data.informasiUmum.mataPelajaran || "Modul")

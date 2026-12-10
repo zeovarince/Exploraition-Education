@@ -691,6 +691,8 @@ function Generate({
           result.structuredData.schoolLogo = sessionLogo;
         }
 
+        // ID cloud modul sebelumnya tidak boleh terbawa: tombol Simpan bisa menimpa modul lama.
+        localStorage.removeItem("modulin_active_id");
         const moduleRecord = saveModuleRecord(result.structuredData);
         const structuredData = moduleRecord.data;
 

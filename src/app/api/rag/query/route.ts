@@ -5,6 +5,7 @@ import { getAuthUserId } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+const MAX_QUERY_CHARS = 2000;
 
 export async function POST(req: NextRequest) {
   let userId: string | null = null;
@@ -38,6 +39,13 @@ export async function POST(req: NextRequest) {
     if (!query || typeof query !== "string" || query.trim().length === 0) {
       return NextResponse.json(
         { success: false, error: "Query parameter wajib diisi." },
+        { status: 400 }
+      );
+    }
+
+    if (query.length > MAX_QUERY_CHARS) {
+      return NextResponse.json(
+        { success: false, error: `Pertanyaan terlalu panjang (maksimal ${MAX_QUERY_CHARS} karakter).` },
         { status: 400 }
       );
     }

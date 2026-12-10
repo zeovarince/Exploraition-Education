@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { getCurriculumRAGContext } from "@/lib/rag/retriever";
 import { buildTemplateAcuanAIPrompt } from "@/constants/template-acuan";
+import { MODEL_PEMBELAJARAN } from "@/constants/models";
 import {
   AssessmentFailoverError,
   callAssessmentLlmWithFailover,
@@ -8,6 +9,11 @@ import {
 } from "@/lib/ai/llm-failover";
 import { acquirePublicAiSlot } from "@/lib/ai/public-rate-limit";
 import { parseJsonLoose } from "@/lib/ai/parse-json";
+import {
+  findModulContentIssues,
+  normalizeModulAjarData,
+  resolveModelPembelajaranName,
+} from "@/lib/ai/modul-normalize";
 import { getAuthUserId, getSupabaseAdminClient } from "@/lib/supabase/server";
 import type { StructuredModulAjarData, ModulSection } from "@/types/modul";
 import crypto from "crypto";
@@ -41,7 +47,12 @@ function validateModulOutput(
     if (missing.length > 0) {
       return { ok: false, issues: [`Bagian wajib tidak lengkap atau bukan objek: ${missing.join(", ")}.`] };
     }
-    return { ok: true, data: parsed as unknown as StructuredModulAjarData };
+    const data = normalizeModulAjarData(parsed as unknown as StructuredModulAjarData);
+    const contentIssues = findModulContentIssues(data);
+    if (contentIssues.length > 0) {
+      return { ok: false, issues: contentIssues };
+    }
+    return { ok: true, data };
   } catch (error) {
     return {
       ok: false,
@@ -296,6 +307,8 @@ export async function POST(req: NextRequest) {
     );
 
     // 2. Buat Prompt Terstruktur sesuai Template Acuan 10 Bagian
+    // Klien /create mengirim `name`, bukan `nama`; resolver menerima keduanya + id.
+    const modelName = resolveModelPembelajaranName(modelPembelajaran);
     const basePrompt = buildTemplateAcuanAIPrompt({
       namaGuru: identitas.namaGuru || "Guru Pengajar",
       instansi: identitas.instansi || "Sekolah Indonesia",
@@ -305,21 +318,23 @@ export async function POST(req: NextRequest) {
       fase: identitas.fase || "D",
       bab: identitas.bab,
       topik: identitas.topik,
-      modelPembelajaran: modelPembelajaran?.nama || "Problem-Based Learning",
+      modelPembelajaran: modelName,
       alokasiWaktu: identitas.alokasiWaktu || "2 x 45 menit",
     });
 
     const systemInstruction = `Kamu adalah pakar kurikulum Merdeka dan AI Generator Modul Ajar resmi untuk platform Modulin.
 TUGAS: Buat Modul Ajar lengkap dalam format JSON MURNI yang mematuhi skema StructuredModulAjarData berikut.
 JANGAN gunakan markdown code block (\`\`\`json). Kembalikan HANYA teks JSON valid.
+Setiap elemen array teks WAJIB berupa string biasa (bukan objek). "tujuan" wajib berisi minimal 3 kalimat.
+Jangan menyisipkan kalimat disclaimer AI ke dalam isi modul.
 
 SKEMA JSON WAJIB:
 {
   "informasiUmum": { "namaPenyusun": "${identitas.namaGuru || "Guru Pengajar"}", "namaInstitusi": "${identitas.instansi || "Sekolah Indonesia"}", "mataPelajaran": "${identitas.mataPelajaran || ""}", "tahunPenyusunan": "2026", "jenjangSekolah": "${identitas.jenjang || "SMP"}", "fase": "${identitas.fase || "D"}", "kelas": "${identitas.kelas || "7"}", "alokasiWaktu": "${identitas.alokasiWaktu || "2 x 45 menit"}" },
-  "tujuanPembelajaran": { "faseCP": "", "elemenCP": [], "tujuan": [], "pertanyaanPemantik": [], "lingkunganBelajar": "" },
-  "profilPelajarPancasila": [],
+  "tujuanPembelajaran": { "faseCP": "teks CP resmi", "elemenCP": ["nama elemen CP"], "tujuan": ["Pengetahuan: ...", "Keterampilan: ...", "Sikap: ..."], "pertanyaanPemantik": ["pertanyaan?"], "lingkunganBelajar": "" },
+  "profilPelajarPancasila": ["Nama Dimensi: kaitannya dengan materi"],
   "materiAlatBahan": { "materiUtama": "", "sumberBelajar": [], "fasilitas": [] },
-  "modelPembelajaran": { "namaModel": "", "kodeModel": "", "fokus": "", "metode": [] },
+  "modelPembelajaran": { "namaModel": "${modelName}", "kodeModel": "", "fokus": "", "metode": [] },
   "kegiatanPembelajaran": {
     "pendahuluan": [],
     "inti": [{ "tahapSintaks": "", "aktivitasGuru": "", "aktivitasSiswa": "" }],
@@ -383,6 +398,14 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       structuredData.informasiUmum.kelas || identitas.kelas || "7";
     structuredData.informasiUmum.alokasiWaktu =
       structuredData.informasiUmum.alokasiWaktu || identitas.alokasiWaktu || "2 x 45 menit";
+
+    // Model pembelajaran mengikuti pilihan guru, bukan tebakan AI.
+    const chosenModel = MODEL_PEMBELAJARAN.find((model) => model.nama === modelName);
+    structuredData.modelPembelajaran = {
+      ...structuredData.modelPembelajaran,
+      namaModel: modelName,
+      kodeModel: chosenModel?.singkatan || structuredData.modelPembelajaran?.kodeModel || "",
+    };
 
     const sections = convertToSections(structuredData);
     const durasiMs = Date.now() - startTime;

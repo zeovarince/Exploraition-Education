@@ -57,7 +57,15 @@ function safeFilenamePart(value: string, fallback: string): string {
 
 export async function POST(request: NextRequest) {
   try {
-    const body: unknown = await request.json();
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Body request bukan JSON yang valid." },
+        { status: 400 }
+      );
+    }
     const data = isRecord(body) && "data" in body ? body.data : body;
 
     if (!isStructuredLkpdData(data)) {

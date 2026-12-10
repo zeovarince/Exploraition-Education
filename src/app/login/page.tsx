@@ -219,6 +219,10 @@ function FormPanel({ mode, onToggle, contentVisible }: FormPanelProps) {
     setGoogleLoading(true);
     setAuthError(null);
     try {
+      // Hapus identitas lama (mis. Akun Demo) agar navbar memakai nama dari sesi Google.
+      localStorage.removeItem("modulin_user_name");
+      localStorage.removeItem("modulin_user_email");
+      localStorage.removeItem("modulin_user_role");
       localStorage.setItem("modulin_logged_in", "true");
       await signIn("google", { callbackUrl });
     } catch (err) {

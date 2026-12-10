@@ -110,12 +110,20 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
       .eq("user_id", userId)
       .is("deleted_at", null)
       .select()
-      .single();
+      .maybeSingle();
 
-    if (updateError || !updated) {
+    if (updateError) {
       return NextResponse.json(
-        { success: false, error: updateError?.message || "Gagal memperbarui modul ajar." },
+        { success: false, error: updateError.message || "Gagal memperbarui modul ajar." },
         { status: 500 }
+      );
+    }
+
+    if (!updated) {
+      // ID dari riwayat lokal belum pernah tersimpan di cloud: klien akan membuat baru (POST).
+      return NextResponse.json(
+        { success: false, code: "NOT_FOUND", error: "Modul belum tersimpan di cloud." },
+        { status: 404 }
       );
     }
 

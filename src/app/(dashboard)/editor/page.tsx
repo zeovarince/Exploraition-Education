@@ -6,6 +6,7 @@ import TipTapEditor from "@/components/editor/TipTapEditor";
 import OfficialTablePreview from "@/components/modul/OfficialTablePreview";
 import { Download, Printer, CheckCircle2, ArrowLeft, Sparkles, LayoutList, PenSquare, Cloud, Save, Loader2 } from "lucide-react";
 import type { StructuredModulAjarData } from "@/types/modul";
+import { normalizeModulAjarData } from "@/lib/ai/modul-normalize";
 import type { ModuleRecord } from "@/types/lkpd";
 import {
   loadModuleRecords,
@@ -184,7 +185,9 @@ export default function EditorPage() {
       const requestedId = params.get("moduleId");
       const openActiveModule = params.get("active") === "1";
       const savedHtml = localStorage.getItem("modulin_active_html") || "";
-      const openRecord = (data: StructuredModulAjarData, title: string, id?: string, html = "") => {
+      const openRecord = (rawData: StructuredModulAjarData, title: string, id?: string, html = "") => {
+        // Data lama/AI bisa berisi objek di daftar teks (React error #31); seragamkan dulu.
+        const data = normalizeModulAjarData(rawData);
         setStructuredData(data);
         setModuleTitle(title);
         setContentHtml(html);
@@ -241,19 +244,20 @@ export default function EditorPage() {
     setIsSavingCloud(true);
     try {
       const activeId = localStorage.getItem("modulin_active_id");
-      const endpoint = activeId ? `/api/modules/${activeId}` : "/api/modules";
-      const method = activeId ? "PUT" : "POST";
-
-      const res = await fetch(endpoint, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          structuredData: structuredData || DEFAULT_FALLBACK_DATA,
-          htmlContent: contentHtml,
-          status,
-          title: moduleTitle,
-        }),
+      const payload = JSON.stringify({
+        structuredData: structuredData || DEFAULT_FALLBACK_DATA,
+        htmlContent: contentHtml,
+        status,
+        title: moduleTitle,
       });
+      const send = (endpoint: string, method: "PUT" | "POST") =>
+        fetch(endpoint, { method, headers: { "Content-Type": "application/json" }, body: payload });
+
+      let res = await send(activeId ? `/api/modules/${activeId}` : "/api/modules", activeId ? "PUT" : "POST");
+      if (activeId && res.status === 404) {
+        // Modul dari riwayat lokal belum ada di cloud: simpan sebagai modul baru.
+        res = await send("/api/modules", "POST");
+      }
 
       const resData = await res.json();
       if (!res.ok || !resData.success) {
