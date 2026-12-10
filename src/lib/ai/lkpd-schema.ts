@@ -232,45 +232,60 @@ export function validateLkpdInput(body: unknown): LkpdInputValidation {
 
 const outputText = (min: number) => z.string().trim().min(min);
 
+/**
+ * Model LLM non-Gemini (Groq/NVIDIA/OpenRouter) sering mengirim `null`, string kosong,
+ * atau array kosong `[]` untuk field opsional yang tidak relevan dengan tipe aktivitas.
+ * Normalisasi ke `undefined` agar tidak memicu schema_failed/repair pass yang memboroskan kuota,
+ * sementara aturan wajib per jenis aktivitas tetap ditegakkan ketat di `superRefine`.
+ */
+const nullishToUndefined = (val: unknown) => (val === null || val === "" ? undefined : val);
+const optionalTrimmedString = () => z.preprocess(nullishToUndefined, z.string().trim().optional());
+const optionalInt = () => z.preprocess(nullishToUndefined, z.number().int().optional());
+const optionalNonEmptyArray = <T extends z.ZodTypeAny>(item: T, max: number, min = 1) =>
+  z.preprocess(
+    (val) => (val === null || (Array.isArray(val) && val.length === 0) ? undefined : val),
+    z.array(item).min(min).max(max).optional()
+  );
+
 export const lkpdPertanyaanSchema = z.object({
-  nomor: z.number().int().optional(),
+  nomor: optionalInt(),
   teks: outputText(5),
-  tipeJawaban: z.enum(TIPE_JAWABAN_VALUES).default("uraian"),
-  opsi: z.array(outputText(1)).min(2).max(6).optional(),
-  barisJawaban: z.number().int().optional(),
+  tipeJawaban: z.preprocess(nullishToUndefined, z.enum(TIPE_JAWABAN_VALUES).default("uraian")),
+  opsi: optionalNonEmptyArray(outputText(1), 6, 2),
+  barisJawaban: optionalInt(),
 });
 
 export const lkpdTabelSchema = z.object({
   kolom: z.array(outputText(1)).min(2).max(6),
-  baris: z.array(z.array(z.string())).default([]),
-  barisKosongTambahan: z.number().int().min(0).max(20).optional(),
+  baris: z.preprocess((val) => (val === null ? [] : val), z.array(z.array(z.string())).default([])),
+  barisKosongTambahan: z.preprocess(nullishToUndefined, z.number().int().min(0).max(20).optional()),
 });
 
 export const lkpdAktivitasSchema = z.object({
-  id: z.string().trim().optional(),
+  id: optionalTrimmedString(),
   judul: outputText(3),
   tipe: z.enum(AKTIVITAS_TIPE_VALUES),
   instruksi: outputText(10),
-  stimulus: z
-    .object({
-      judul: z.string().trim().optional(),
-      paragraf: z.array(outputText(20)).min(1).max(8),
-    })
-    .optional(),
-  pertanyaan: z.array(lkpdPertanyaanSchema).min(1).max(10).optional(),
-  tabel: lkpdTabelSchema.optional(),
-  kataKunci: z
-    .array(
-      z.object({
-        kata: outputText(1),
-        jenisDiharapkan: z.string().trim().optional(),
+  stimulus: z.preprocess(
+    nullishToUndefined,
+    z
+      .object({
+        judul: optionalTrimmedString(),
+        paragraf: z.array(outputText(20)).min(1).max(8),
       })
-    )
-    .min(1)
-    .max(8)
-    .optional(),
-  alatBahan: z.array(outputText(1)).min(1).max(15).optional(),
-  langkahKerja: z.array(outputText(3)).min(1).max(15).optional(),
+      .optional()
+  ),
+  pertanyaan: optionalNonEmptyArray(lkpdPertanyaanSchema, 10),
+  tabel: z.preprocess(nullishToUndefined, lkpdTabelSchema.optional()),
+  kataKunci: optionalNonEmptyArray(
+    z.object({
+      kata: outputText(1),
+      jenisDiharapkan: optionalTrimmedString(),
+    }),
+    8
+  ),
+  alatBahan: optionalNonEmptyArray(outputText(1), 15),
+  langkahKerja: optionalNonEmptyArray(outputText(3), 15),
 });
 
 export const lkpdRubrikAspekSchema = z.object({
@@ -307,58 +322,61 @@ function findPlaceholder(value: unknown, path: string): string | null {
 
 export const lkpdContentSchema = z
   .object({
-    jenis: z.enum(JENIS_VALUES).optional(),
-    modePengerjaan: z.enum(MODE_VALUES).optional(),
-    tujuanPembelajaran: z.array(outputText(10)).min(2).max(4),
-    petunjukBelajar: z.array(outputText(5)).min(4).max(6),
+    jenis: z.preprocess(nullishToUndefined, z.enum(JENIS_VALUES).optional()),
+    modePengerjaan: z.preprocess(nullishToUndefined, z.enum(MODE_VALUES).optional()),
+    tujuanPembelajaran: z.array(outputText(10)).min(1).max(5),
+    petunjukBelajar: z.array(outputText(5)).min(2).max(6),
     pojokLiterasi: z.object({
       judul: outputText(3),
-      hook: z.string().trim().optional(),
-      paragraf: z.array(outputText(20)).min(2).max(4),
+      hook: optionalTrimmedString(),
+      paragraf: z.array(outputText(20)).min(1).max(4),
       contoh: z
         .array(
           z.object({
             teks: outputText(5),
-            keterangan: z.string().trim().optional(),
+            keterangan: optionalTrimmedString(),
           })
         )
         .min(1)
         .max(3),
-      istilahKunci: z
-        .array(
-          z.object({
-            istilah: outputText(1),
-            definisi: outputText(3),
-          })
-        )
-        .min(1)
-        .max(8)
-        .optional(),
+      istilahKunci: optionalNonEmptyArray(
+        z.object({
+          istilah: outputText(1),
+          definisi: outputText(3),
+        }),
+        8
+      ),
     }),
     aktivitas: z.array(lkpdAktivitasSchema).min(2).max(4),
     refleksi: z.object({
-      instruksi: z.string().trim().optional(),
-      pernyataan: z.array(outputText(10)).min(3).max(5),
-      skala: z.array(outputText(2)).min(2).max(3),
+      instruksi: optionalTrimmedString(),
+      pernyataan: z.array(outputText(10)).min(2).max(5),
+      skala: z.array(outputText(2)).min(2).max(4),
     }),
     rubrik: z.object({
-      instruksi: z.string().trim().optional(),
-      aspek: z.array(lkpdRubrikAspekSchema).min(3).max(5),
-      skorMaks: z.number().optional(),
-      rumusNilai: z.string().optional(),
+      instruksi: optionalTrimmedString(),
+      aspek: z.array(lkpdRubrikAspekSchema).min(2).max(5),
+      skorMaks: z.preprocess(nullishToUndefined, z.number().optional()),
+      rumusNilai: optionalTrimmedString(),
     }),
-    lembarPengesahan: z
-      .object({
-        kotaTanggal: z.string().trim().optional(),
-        guru: z
-          .object({
-            nama: z.string().trim().optional(),
-            nip: z.string().trim().optional(),
-            jabatan: z.string().trim().optional(),
-          })
-          .optional(),
-      })
-      .optional(),
+    lembarPengesahan: z.preprocess(
+      nullishToUndefined,
+      z
+        .object({
+          kotaTanggal: optionalTrimmedString(),
+          guru: z.preprocess(
+            nullishToUndefined,
+            z
+              .object({
+                nama: optionalTrimmedString(),
+                nip: optionalTrimmedString(),
+                jabatan: optionalTrimmedString(),
+              })
+              .optional()
+          ),
+        })
+        .optional()
+    ),
   })
   .superRefine((value, ctx) => {
     // Setiap aktivitas harus punya cara pengerjaan yang jelas.
