@@ -7,6 +7,7 @@ import OfficialTablePreview from "@/components/modul/OfficialTablePreview";
 import { Download, Printer, CheckCircle2, ArrowLeft, Sparkles, LayoutList, PenSquare, Cloud, Save, Loader2 } from "lucide-react";
 import type { StructuredModulAjarData } from "@/types/modul";
 import { normalizeModulAjarData } from "@/lib/ai/modul-normalize";
+import { isDemoAccountIdentity, resolveCloudSaveErrorMessage } from "@/lib/modul/cloud-save-message";
 import type { ModuleRecord } from "@/types/lkpd";
 import {
   loadModuleRecords,
@@ -259,9 +260,20 @@ export default function EditorPage() {
         res = await send("/api/modules", "POST");
       }
 
-      const resData = await res.json();
+      const resData = await res.json().catch(() => ({} as { success?: boolean; error?: string; module?: { id?: string } }));
       if (!res.ok || !resData.success) {
-        throw new Error(resData.error || "Gagal menyimpan ke cloud.");
+        const isDemoAccount = isDemoAccountIdentity({
+          role: localStorage.getItem("modulin_user_role"),
+          email: localStorage.getItem("modulin_user_email"),
+          name: localStorage.getItem("modulin_user_name"),
+        });
+        throw new Error(
+          resolveCloudSaveErrorMessage({
+            status: res.status,
+            serverError: resData.error,
+            isDemoAccount,
+          })
+        );
       }
 
       if (resData.module?.id) {
