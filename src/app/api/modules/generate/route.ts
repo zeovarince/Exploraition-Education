@@ -15,7 +15,8 @@ import {
   resolveModelPembelajaranName,
 } from "@/lib/ai/modul-normalize";
 import { getAuthUserId, getSupabaseAdminClient } from "@/lib/supabase/server";
-import type { StructuredModulAjarData, ModulSection } from "@/types/modul";
+import { structuredModulToSections } from "@/lib/modul/to-html";
+import type { StructuredModulAjarData } from "@/types/modul";
 import crypto from "crypto";
 
 export const runtime = "nodejs";
@@ -65,189 +66,10 @@ function buildModulRepairPrompt(rawOutput: string, issues: string[]): string {
   return `Respons JSON Modul Ajar sebelumnya tidak valid dengan masalah berikut:
 - ${issues.join("\n- ")}
 
-Perbaiki dan kembalikan HANYA satu objek JSON murni yang lengkap sesuai skema StructuredModulAjarData tanpa markdown code block.
+Perbaiki dan kembalikan HANYA satu objek JSON murni yang lengkap sesuai skema StructuredModulAjarData tanpa markdown code block dan tanpa sintaks Markdown (**, *, #, backtick, atau bullet mentah) di dalam nilai string.
 
 Respons sebelumnya (potongan):
 ${rawOutput.slice(0, 3500)}`;
-}
-
-/**
- * Mengubah StructuredModulAjarData menjadi array ModulSection untuk TipTap Editor
- */
-function convertToSections(data: StructuredModulAjarData): ModulSection[] {
-  return [
-    {
-      id: "informasi-umum",
-      judul: "1. Informasi Umum Perangkat Ajar",
-      urutan: 1,
-      aktif: true,
-      konten: `
-        <div class="space-y-2">
-          <p><strong>Nama Penyusun:</strong> ${data.informasiUmum.namaPenyusun}</p>
-          <p><strong>Nama Institusi:</strong> ${data.informasiUmum.namaInstitusi}</p>
-          <p><strong>Mata Pelajaran:</strong> ${data.informasiUmum.mataPelajaran || "-"}</p>
-          <p><strong>Tahun Penyusunan:</strong> ${data.informasiUmum.tahunPenyusunan}</p>
-          <p><strong>Jenjang Sekolah:</strong> ${data.informasiUmum.jenjangSekolah}</p>
-          <p><strong>Fase / Kelas:</strong> Fase ${data.informasiUmum.fase} / Kelas ${data.informasiUmum.kelas}</p>
-          <p><strong>Alokasi Waktu:</strong> ${data.informasiUmum.alokasiWaktu}</p>
-        </div>
-      `,
-    },
-    {
-      id: "tujuan-pembelajaran",
-      judul: "2. Tujuan Pembelajaran",
-      urutan: 2,
-      aktif: true,
-      konten: `
-        <div class="space-y-3">
-          <p><strong>Fase Capaian Pembelajaran (CP):</strong></p>
-          <p>${data.tujuanPembelajaran.faseCP || ""}</p>
-          <p><strong>Elemen / Domain CP:</strong></p>
-          <ul>${(data.tujuanPembelajaran.elemenCP || []).map((e) => `<li>${e}</li>`).join("")}</ul>
-          <p><strong>Tujuan Pembelajaran:</strong></p>
-          <ul>${(data.tujuanPembelajaran.tujuan || []).map((t) => `<li>${t}</li>`).join("")}</ul>
-          <p><strong>Pertanyaan Pemantik:</strong></p>
-          <ul>${(data.tujuanPembelajaran.pertanyaanPemantik || []).map((q) => `<li>${q}</li>`).join("")}</ul>
-          <p><strong>Lingkungan Belajar:</strong> ${data.tujuanPembelajaran.lingkunganBelajar || ""}</p>
-        </div>
-      `,
-    },
-    {
-      id: "profil-pelajar-pancasila",
-      judul: "3. Profil Pelajar Pancasila",
-      urutan: 3,
-      aktif: true,
-      konten: `
-        <ul>${(data.profilPelajarPancasila || []).map((p) => `<li>${p}</li>`).join("")}</ul>
-      `,
-    },
-    {
-      id: "materi-alat-bahan",
-      judul: "4. Materi Ajar, Alat, dan Bahan",
-      urutan: 4,
-      aktif: true,
-      konten: `
-        <div class="space-y-3">
-          <p><strong>Materi Ajar Utama:</strong> ${data.materiAlatBahan.materiUtama || ""}</p>
-          <p><strong>Sumber Belajar:</strong></p>
-          <ul>${(data.materiAlatBahan.sumberBelajar || []).map((s) => `<li>${s}</li>`).join("")}</ul>
-          <p><strong>Fasilitas / Sarana & Prasarana:</strong></p>
-          <ul>${(data.materiAlatBahan.fasilitas || []).map((f) => `<li>${f}</li>`).join("")}</ul>
-        </div>
-      `,
-    },
-    {
-      id: "model-pembelajaran",
-      judul: "5. Model Pembelajaran",
-      urutan: 5,
-      aktif: true,
-      konten: `
-        <div class="space-y-2">
-          <p><strong>Model:</strong> ${data.modelPembelajaran.namaModel || ""}</p>
-          <p><strong>Fokus:</strong> ${data.modelPembelajaran.fokus || ""}</p>
-          <p><strong>Metode:</strong> ${(data.modelPembelajaran.metode || []).join(", ")}</p>
-        </div>
-      `,
-    },
-    {
-      id: "kegiatan-pembelajaran",
-      judul: "6. Urutan Kegiatan Pembelajaran",
-      urutan: 6,
-      aktif: true,
-      konten: `
-        <div class="space-y-4">
-          <div>
-            <h4 class="font-bold text-teal-800">A. Pendahuluan</h4>
-            <ul>${(data.kegiatanPembelajaran.pendahuluan || []).map((k) => `<li>${k}</li>`).join("")}</ul>
-          </div>
-          <div>
-            <h4 class="font-bold text-teal-800">B. Kegiatan Inti (${data.modelPembelajaran.namaModel || ""})</h4>
-            <div class="space-y-3 mt-2">
-              ${(data.kegiatanPembelajaran.inti || []).map((t, i) => `
-                <div class="p-3 bg-amber-50/50 rounded border border-amber-200">
-                  <p class="font-semibold text-teal-900">${i + 1}. ${t.tahapSintaks}</p>
-                  <p class="text-sm mt-1"><strong>Aktivitas Guru:</strong> ${t.aktivitasGuru}</p>
-                  <p class="text-sm mt-1"><strong>Aktivitas Siswa:</strong> ${t.aktivitasSiswa}</p>
-                </div>
-              `).join("")}
-            </div>
-          </div>
-          <div>
-            <h4 class="font-bold text-teal-800">C. Penutup</h4>
-            <ul>${(data.kegiatanPembelajaran.penutup || []).map((k) => `<li>${k}</li>`).join("")}</ul>
-          </div>
-        </div>
-      `,
-    },
-    {
-      id: "asesmen",
-      judul: "7. Asesmen",
-      urutan: 7,
-      aktif: true,
-      konten: `
-        <div class="space-y-3">
-          <p><strong>Target Penilaian:</strong> ${data.asesmen.targetPenilaian || ""}</p>
-          <p><strong>Jenis Asesmen:</strong> ${(data.asesmen.jenisAsesmen || []).join(", ")}</p>
-          <p><strong>Kriteria Ketercapaian TP:</strong> ${data.asesmen.kriteriaKetercapaian || ""}</p>
-          <p><strong>Cara Penilaian:</strong> ${data.asesmen.caraPenilaian || ""}</p>
-          <p class="font-semibold mt-2">Rubrik Penilaian:</p>
-          <table class="w-full border-collapse border border-gray-300 text-sm">
-            <thead>
-              <tr class="bg-gray-100">
-                <th class="border border-gray-300 p-2 text-left">Aspek</th>
-                <th class="border border-gray-300 p-2 text-center w-20">Skor</th>
-                <th class="border border-gray-300 p-2 text-left">Kriteria</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${(data.asesmen.rubrik || []).map((r) => `
-                <tr>
-                  <td class="border border-gray-300 p-2 font-medium">${r.aspek}</td>
-                  <td class="border border-gray-300 p-2 text-center">${r.skorMaks}</td>
-                  <td class="border border-gray-300 p-2">${r.kriteria}</td>
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-        </div>
-      `,
-    },
-    {
-      id: "refleksi",
-      judul: "8. Refleksi Guru dan Siswa",
-      urutan: 8,
-      aktif: true,
-      konten: `
-        <div class="space-y-3">
-          <p><strong>Refleksi Guru:</strong></p>
-          <ul>${(data.refleksi.refleksiGuru || []).map((rg) => `<li>${rg}</li>`).join("")}</ul>
-          <p><strong>Refleksi Peserta Didik:</strong></p>
-          <ul>${(data.refleksi.refleksiSiswa || []).map((rs) => `<li>${rs}</li>`).join("")}</ul>
-        </div>
-      `,
-    },
-    {
-      id: "daftar-pustaka",
-      judul: "9. Daftar Pustaka",
-      urutan: 9,
-      aktif: true,
-      konten: `
-        <ul>${(data.daftarPustaka || []).map((dp) => `<li>${dp}</li>`).join("")}</ul>
-      `,
-    },
-    {
-      id: "pengayaan-remedial",
-      judul: "10. Pengayaan dan Remedial",
-      urutan: 10,
-      aktif: true,
-      konten: `
-        <div class="space-y-2">
-          <p><strong>Pengayaan:</strong> ${data.pengayaanRemedial.pengayaan || ""}</p>
-          <p><strong>Remedial:</strong> ${data.pengayaanRemedial.remedial || ""}</p>
-        </div>
-      `,
-    },
-  ];
 }
 
 export async function POST(req: NextRequest) {
@@ -311,26 +133,40 @@ export async function POST(req: NextRequest) {
     const modelName = resolveModelPembelajaranName(modelPembelajaran);
     const basePrompt = buildTemplateAcuanAIPrompt({
       namaGuru: identitas.namaGuru || "Guru Pengajar",
+      nipGuru: identitas.nipGuru?.trim() || undefined,
       instansi: identitas.instansi || "Sekolah Indonesia",
       mataPelajaran: identitas.mataPelajaran,
       jenjang: identitas.jenjang || "SMP",
       kelas: identitas.kelas || "7",
       fase: identitas.fase || "D",
+      semester: identitas.semester?.trim() || undefined,
       bab: identitas.bab,
       topik: identitas.topik,
       modelPembelajaran: modelName,
       alokasiWaktu: identitas.alokasiWaktu || "2 x 45 menit",
+      namaKepalaSekolah: identitas.namaKepalaSekolah?.trim() || undefined,
+      nipKepalaSekolah: identitas.nipKepalaSekolah?.trim() || undefined,
+      kotaPengesahan: identitas.kotaPengesahan?.trim() || undefined,
+      catatanKonteks: identitas.catatanKonteks?.trim() || undefined,
     });
 
-    const systemInstruction = `Kamu adalah pakar kurikulum Merdeka dan AI Generator Modul Ajar resmi untuk platform Modulin.
+    const tahunDefault = identitas.tahunAjaran?.split("/")[0] || String(new Date().getFullYear());
+    const namaKepsekInput = identitas.namaKepalaSekolah?.trim() || "";
+    const nipKepsekInput = identitas.nipKepalaSekolah?.trim() || "";
+    const nipGuruInput = identitas.nipGuru?.trim() || "";
+    const kotaInput = identitas.kotaPengesahan?.trim() || "";
+    const semesterInput = identitas.semester?.trim() || "";
+
+    const systemInstruction = `Kamu adalah pakar Kurikulum Merdeka dan penyusun Modul Ajar resmi untuk platform Modulin.
 TUGAS: Buat Modul Ajar lengkap dalam format JSON MURNI yang mematuhi skema StructuredModulAjarData berikut.
 JANGAN gunakan markdown code block (\`\`\`json). Kembalikan HANYA teks JSON valid.
+LARANGAN FORMAT MARKDOWN: Semua nilai string di dalam JSON WAJIB berupa teks biasa Bahasa Indonesia baku tanpa sintaks Markdown (dilarang **tebal**, *miring*, __garis bawah__, # heading, \`kode\`, bullet - / *, atau rumus LaTeX $...$).
 Setiap elemen array teks WAJIB berupa string biasa (bukan objek). "tujuan" wajib berisi minimal 3 kalimat.
-Jangan menyisipkan kalimat disclaimer AI ke dalam isi modul.
+Jangan menyisipkan kalimat disclaimer AI ke dalam isi modul. Jangan mengarang angka NIP fiktif.
 
 SKEMA JSON WAJIB:
 {
-  "informasiUmum": { "namaPenyusun": "${identitas.namaGuru || "Guru Pengajar"}", "namaInstitusi": "${identitas.instansi || "Sekolah Indonesia"}", "mataPelajaran": "${identitas.mataPelajaran || ""}", "tahunPenyusunan": "2026", "jenjangSekolah": "${identitas.jenjang || "SMP"}", "fase": "${identitas.fase || "D"}", "kelas": "${identitas.kelas || "7"}", "alokasiWaktu": "${identitas.alokasiWaktu || "2 x 45 menit"}" },
+  "informasiUmum": { "namaPenyusun": "${identitas.namaGuru || "Guru Pengajar"}", "namaInstitusi": "${identitas.instansi || "Sekolah Indonesia"}", "mataPelajaran": "${identitas.mataPelajaran || ""}", "tahunPenyusunan": "${tahunDefault}", "semester": "${semesterInput || "Ganjil"}", "jenjangSekolah": "${identitas.jenjang || "SMP"}", "fase": "${identitas.fase || "D"}", "kelas": "${identitas.kelas || "7"}", "alokasiWaktu": "${identitas.alokasiWaktu || "2 x 45 menit"}" },
   "tujuanPembelajaran": { "faseCP": "teks CP resmi", "elemenCP": ["nama elemen CP"], "tujuan": ["Pengetahuan: ...", "Keterampilan: ...", "Sikap: ..."], "pertanyaanPemantik": ["pertanyaan?"], "lingkunganBelajar": "" },
   "profilPelajarPancasila": ["Nama Dimensi: kaitannya dengan materi"],
   "materiAlatBahan": { "materiUtama": "", "sumberBelajar": [], "fasilitas": [] },
@@ -351,8 +187,9 @@ SKEMA JSON WAJIB:
   "daftarPustaka": [],
   "pengayaanRemedial": { "pengayaan": "", "remedial": "" },
   "lembarPengesahan": {
-    "kepalaSekolah": { "nama": "Kepala Sekolah, M.Pd", "nip": "19750101 200001 1 001" },
-    "guruPengajar": { "nama": "${identitas.namaGuru || "Guru Mata Pelajaran"}", "nip": "-" }
+    "kotaTanggal": "${kotaInput || `..................., ................ ${tahunDefault}`}",
+    "kepalaSekolah": { "nama": "${namaKepsekInput || "Kepala Sekolah"}", "nip": "${nipKepsekInput || "-"}" },
+    "guruPengajar": { "nama": "${identitas.namaGuru || "Guru Mata Pelajaran"}", "nip": "${nipGuruInput || "-"}" }
   }
 }`;
 
@@ -389,7 +226,10 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
     structuredData.informasiUmum.namaInstitusi =
       structuredData.informasiUmum.namaInstitusi || identitas.instansi || "Sekolah Indonesia";
     structuredData.informasiUmum.tahunPenyusunan =
-      structuredData.informasiUmum.tahunPenyusunan || identitas.tahunAjaran?.split("/")[0] || "2026";
+      structuredData.informasiUmum.tahunPenyusunan || tahunDefault;
+    if (semesterInput) {
+      structuredData.informasiUmum.semester = semesterInput;
+    }
     structuredData.informasiUmum.jenjangSekolah =
       structuredData.informasiUmum.jenjangSekolah || identitas.jenjang || "SMP";
     structuredData.informasiUmum.fase =
@@ -405,6 +245,30 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       structuredData.informasiUmum.topik = identitas.topik.trim();
     }
 
+    // Pastikan Lembar Pengesahan mengikuti input aktual guru (tanpa mengarang NIP fiktif).
+    const todayId = new Date().toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+    const resolvedKotaTanggal = kotaInput
+      ? kotaInput.includes(",")
+        ? kotaInput
+        : `${kotaInput}, ${todayId}`
+      : `..................., ................ ${tahunDefault}`;
+
+    structuredData.lembarPengesahan = {
+      kotaTanggal: resolvedKotaTanggal,
+      kepalaSekolah: {
+        nama: namaKepsekInput || "Kepala Sekolah",
+        nip: nipKepsekInput || "-",
+      },
+      guruPengajar: {
+        nama: identitas.namaGuru?.trim() || structuredData.informasiUmum.namaPenyusun || "Guru Mata Pelajaran",
+        nip: nipGuruInput || "-",
+      },
+    };
+
     // Model pembelajaran mengikuti pilihan guru, bukan tebakan AI.
     const chosenModel = MODEL_PEMBELAJARAN.find((model) => model.nama === modelName);
     structuredData.modelPembelajaran = {
@@ -413,7 +277,7 @@ Buat modul ajar lengkap berkualitas tinggi, faktual, dan kontekstual untuk kelas
       kodeModel: chosenModel?.singkatan || structuredData.modelPembelajaran?.kodeModel || "",
     };
 
-    const sections = convertToSections(structuredData);
+    const sections = structuredModulToSections(structuredData);
     const durasiMs = Date.now() - startTime;
     const modelLabel =
       generated.provider === "gemini" ? generated.model : `${generated.provider}:${generated.model}`;

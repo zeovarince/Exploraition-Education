@@ -1,72 +1,102 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Plus,
-  FileText,
-  Download,
   ArrowRight,
+  ArrowUpRight,
   BookOpen,
-  Clock,
   CheckCircle2,
-  BadgeCheck,
-  Check,
-  AlertCircle,
-  Lightbulb,
-  ChevronDown,
-  User,
-  PlusCircle,
+  ClipboardList,
+  Download,
+  FileText,
+  FolderOpen,
+  Loader2,
+  Plus,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { supabase } from "@/lib/supabase/client";
 import type { StructuredModulAjarData } from "@/types/modul";
 import type { ModuleRecord, StructuredLkpdData } from "@/types/lkpd";
+import type { AssessmentHistoryRecord } from "@/lib/assesmen/history";
 import { ENABLE_LKPD } from "@/constants/features";
-import LkpdHistoryList from "@/components/lkpd/LkpdHistoryList";
-import { migrateHistoryV2 } from "@/lib/storage/history";
+import { loadAssessmentHistory } from "@/lib/assesmen/history";
 import {
-  buildLkpdRecord,
-  clearLkpdDeletedId,
-  deleteLkpdHistory,
+  loadModuleRecords,
+  mergeModuleRecords,
+  migrateHistoryV2,
+  moduleRecordFromCloud,
+} from "@/lib/storage/history";
+import {
   loadLkpdHistory,
+  mergeLkpdHistory,
   saveLkpdActive,
-  upsertLkpdHistory,
 } from "@/lib/lkpd/storage";
 import { downloadLkpdDocx } from "@/lib/lkpd/download";
 import {
-  deleteCloudLkpdRecord,
+  fetchCloudLkpdHistory,
   synchronizeLkpdHistory,
 } from "@/lib/lkpd/cloud-client";
+import WorkspaceTour from "@/components/tour/WorkspaceTour";
+import FieldInfoTip from "@/components/ui/FieldInfoTip";
+
+type DocFilter = "semua" | "modul" | "lkpd" | "assesmen";
 
 interface DashboardBootState {
   activeModule: StructuredModulAjarData | null;
   moduleTitle: string;
-  isExported: boolean;
-  isEdited: boolean;
+}
+
+interface RecentDocRow {
+  id: string;
+  rawId: string;
+  kind: Exclude<DocFilter, "semua">;
+  kindLabel: string;
+  title: string;
+  meta: string;
+  updatedAt: string;
+  href: string;
+  modulData?: StructuredModulAjarData;
+  lkpdRecord?: ModuleRecord<StructuredLkpdData>;
 }
 
 function readDashboardBootState(): DashboardBootState {
   const fallback: DashboardBootState = {
     activeModule: null,
     moduleTitle: "Modul Ajar",
-    isExported: false,
-    isEdited: false,
   };
   if (typeof window === "undefined") return fallback;
 
   try {
     const rawModule = window.localStorage.getItem("modulin_active_structured");
     return {
-      activeModule: rawModule ? JSON.parse(rawModule) as StructuredModulAjarData : null,
-      moduleTitle: window.localStorage.getItem("modulin_active_title") || "Modul Ajar",
-      isExported: window.localStorage.getItem("modulin_exported") === "true",
-      isEdited: window.localStorage.getItem("modulin_edited") === "true",
+      activeModule: rawModule
+        ? (JSON.parse(rawModule) as StructuredModulAjarData)
+        : null,
+      moduleTitle:
+        window.localStorage.getItem("modulin_active_title") || "Modul Ajar",
     };
   } catch {
     return fallback;
   }
+}
+
+function formatShortDate(value: string): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+}
+
+function parseTimestamp(value: string): number {
+  const parsed = Date.parse(value || "");
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 export default function DashboardPage() {
@@ -75,42 +105,86 @@ export default function DashboardPage() {
   const [boot] = useState<DashboardBootState>(() => readDashboardBootState());
   const [userName, setUserName] = useState<string>("");
 
-  // State
-  const [activeModule, setActiveModule] = useState<StructuredModulAjarData | null>(boot.activeModule);
+  const [activeModule, setActiveModule] =
+    useState<StructuredModulAjarData | null>(boot.activeModule);
   const [moduleTitle, setModuleTitle] = useState<string>(boot.moduleTitle);
-  const [isExported, setIsExported] = useState<boolean>(boot.isExported);
-  const [isEdited, setIsEdited] = useState<boolean>(boot.isEdited);
-  const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [mounted, setMounted] = useState<boolean>(false);
+  const [modules, setModules] = useState<
+    ModuleRecord<StructuredModulAjarData>[]
+  >([]);
   const [lkpdHistory, setLkpdHistory] = useState<
     ModuleRecord<StructuredLkpdData>[]
-  >(() => (ENABLE_LKPD ? loadLkpdHistory() : []));
-
-  const [openAccordion, setOpenAccordion] = useState<number | null>(null);
+  >([]);
+  const [assessments, setAssessments] = useState<AssessmentHistoryRecord[]>([]);
+  const [activeFilter, setActiveFilter] = useState<DocFilter>("semua");
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [mounted, setMounted] = useState<boolean>(false);
 
   useEffect(() => {
+    let active = true;
+    let localModules: ModuleRecord<StructuredModulAjarData>[] = [];
+    let localLkpds: ModuleRecord<StructuredLkpdData>[] = [];
+    let localAssessments: AssessmentHistoryRecord[] = [];
+
     try {
       migrateHistoryV2();
+      localModules = loadModuleRecords();
+      localLkpds = ENABLE_LKPD ? loadLkpdHistory() : [];
+      localAssessments = loadAssessmentHistory();
 
-      // Sinkronisasi modul dari cloud database jika tersedia
-      fetch("/api/modules")
+      fetch("/api/modules", { cache: "no-store" })
         .then((res) => res.json())
         .then((resData) => {
-          if (resData?.success && Array.isArray(resData?.data) && resData.data.length > 0) {
-            const first = resData.data[0];
-            if (first?.structured_data) {
-              setActiveModule((prev) => prev || first.structured_data);
-              setModuleTitle(`Modul Ajar: ${first.mata_pelajaran} Kelas ${first.kelas}`);
-            }
+          if (!active || !resData?.success || !Array.isArray(resData?.data)) {
+            return;
+          }
+          const cloudModules = resData.data
+            .map(moduleRecordFromCloud)
+            .filter(
+              (
+                item: ModuleRecord<StructuredModulAjarData> | null
+              ): item is ModuleRecord<StructuredModulAjarData> => item !== null
+            );
+          const merged = mergeModuleRecords(localModules, cloudModules);
+          setModules(merged);
+
+          const first = resData.data[0];
+          if (first?.structured_data) {
+            setActiveModule((prev) => prev || first.structured_data);
+            setModuleTitle(
+              `Modul Ajar ${first.mata_pelajaran} Kelas ${first.kelas}`
+            );
           }
         })
         .catch(() => {});
+
+      if (ENABLE_LKPD) {
+        fetchCloudLkpdHistory()
+          .then((cloudLkpds) => {
+            if (active) {
+              setLkpdHistory((prev) =>
+                mergeLkpdHistory(prev.length ? prev : localLkpds, cloudLkpds)
+              );
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err) {
-      console.error("Error reading from localStorage:", err);
+      console.error("Error reading localStorage:", err);
     }
-    const mountTimer = window.setTimeout(() => setMounted(true), 0);
-    return () => window.clearTimeout(mountTimer);
+
+    const mountTimer = window.setTimeout(() => {
+      if (!active) return;
+      setModules((prev) => mergeModuleRecords(localModules, prev));
+      setLkpdHistory((prev) => mergeLkpdHistory(localLkpds, prev));
+      setAssessments(localAssessments);
+      setMounted(true);
+    }, 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(mountTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -123,98 +197,122 @@ export default function DashboardPage() {
         const records = await synchronizeLkpdHistory(email);
         if (!cancelled) setLkpdHistory(records);
       } catch {
-        // Dashboard tetap dapat dipakai dari riwayat lokal saat cloud tidak tersedia.
+        // Tetap tampilkan riwayat lokal bila cloud tidak terjangkau.
       }
     };
 
     void sync();
-    window.addEventListener("online", sync);
     return () => {
       cancelled = true;
-      window.removeEventListener("online", sync);
     };
   }, [session?.user?.email]);
 
-  // Sinkronisasi nama user untuk sapaan dashboard
   useEffect(() => {
-    const fetchUserName = async () => {
+    const syncUser = () => {
       const savedName = localStorage.getItem("modulin_user_name");
-      if (session?.user?.name) {
-        setUserName(savedName || session.user.name);
-        return;
-      }
       if (savedName) {
         setUserName(savedName);
         return;
       }
-      try {
-        const { data } = await supabase.auth.getUser();
-        if (data?.user) {
-          const name = data.user.user_metadata?.full_name || data.user.email?.split("@")[0] || "";
-          if (name) {
-            setUserName(name);
-            return;
+      if (session?.user?.name) {
+        setUserName(session.user.name);
+        return;
+      }
+      supabase.auth
+        .getUser()
+        .then(({ data }) => {
+          const sbUser = data?.user;
+          if (sbUser) {
+            const isDemo = sbUser.email === "guru.demo@modulin.id";
+            const metaName = sbUser.user_metadata?.full_name;
+            setUserName(
+              metaName ||
+                (isDemo
+                  ? "Guru Demo Modulin"
+                  : sbUser.email?.split("@")[0] || "Pendidik")
+            );
           }
-        }
-      } catch {}
+        })
+        .catch(() => {});
     };
 
-    fetchUserName();
-
-    const handleUpdate = () => {
-      const savedName = localStorage.getItem("modulin_user_name");
-      if (savedName) setUserName(savedName);
-    };
-    window.addEventListener("modulin_user_updated", handleUpdate);
-    return () => window.removeEventListener("modulin_user_updated", handleUpdate);
+    syncUser();
+    window.addEventListener("modulin_user_updated", syncUser);
+    return () => window.removeEventListener("modulin_user_updated", syncUser);
   }, [session]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    setTimeout(() => setToastMessage(null), 3200);
   };
 
-  const handleDownloadDocx = async (data: StructuredModulAjarData) => {
-    setIsExporting(true);
+  const handleDownloadModulDocx = async (
+    targetModule: StructuredModulAjarData,
+    key = "active-modul"
+  ) => {
+    setExportingKey(key);
     try {
-      const schoolLogo = data.schoolLogo || (typeof window !== "undefined" ? sessionStorage.getItem("modulin_school_logo") : null);
+      let schoolLogo = targetModule.schoolLogo;
+      if (!schoolLogo) {
+        try {
+          schoolLogo =
+            sessionStorage.getItem("modulin_school_logo") || undefined;
+        } catch {
+          // ignore
+        }
+      }
+
       const res = await fetch("/api/modules/export/docx", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...data, schoolLogo: schoolLogo || undefined }),
+        body: JSON.stringify({ structuredData: targetModule, schoolLogo }),
       });
 
-      if (!res.ok) {
-        throw new Error("Gagal mengunduh file DOCX.");
-      }
-
+      if (!res.ok) throw new Error("Gagal mengekspor dokumen Word.");
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const safeMapel = (data.informasiUmum.mataPelajaran || "Modul").replace(/[^a-zA-Z0-9-_]/g, "_");
-      a.download = `Modul_Ajar_${safeMapel}_Kelas_${data.informasiUmum.kelas}.docx`;
+      const safeName = (targetModule.informasiUmum.mataPelajaran || "Modul_Ajar")
+        .replace(/[^a-zA-Z0-9]/g, "_")
+        .substring(0, 30);
+      a.download = `Modul_Ajar_${safeName}_Kelas_${targetModule.informasiUmum.kelas || "X"}.docx`;
       document.body.appendChild(a);
       a.click();
+      a.remove();
       window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-
-      // Update exported status
-      localStorage.setItem("modulin_exported", "true");
-      setIsExported(true);
-
-      showToast("File Word (.docx) berhasil diunduh.");
+      showToast("Dokumen Word (.docx) berhasil diunduh.");
     } catch (err: unknown) {
-      console.error(err);
-      alert("Gagal mengunduh file: " + (err instanceof Error ? err.message : "Terjadi kendala."));
+      showToast(err instanceof Error ? err.message : "Gagal mengunduh dokumen.");
     } finally {
-      setIsExporting(false);
+      setExportingKey(null);
     }
   };
 
-  const handleEditorClick = () => {
-    localStorage.setItem("modulin_edited", "true");
-    setIsEdited(true);
+  const handleDownloadLkpd = async (
+    record: ModuleRecord<StructuredLkpdData>,
+    key: string
+  ) => {
+    setExportingKey(key);
+    try {
+      await downloadLkpdDocx(record.data);
+      showToast("Dokumen LKPD berhasil diunduh.");
+    } catch (error) {
+      showToast(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengunduh dokumen LKPD."
+      );
+    } finally {
+      setExportingKey(null);
+    }
+  };
+
+  const handleEditorClick = (e: React.MouseEvent) => {
+    if (!activeModule) {
+      e.preventDefault();
+      router.push("/create");
+    }
   };
 
   const handleOpenLkpd = (record: ModuleRecord<StructuredLkpdData>) => {
@@ -223,57 +321,88 @@ export default function DashboardPage() {
       title: record.title,
       structured: record.data,
     });
-    router.push("/lkpd/editor");
+    router.push(`/lkpd/editor?lkpdId=${encodeURIComponent(record.id)}`);
   };
 
-  const handleDuplicateLkpd = (record: ModuleRecord<StructuredLkpdData>) => {
-    const duplicate = {
-      ...buildLkpdRecord({
-        ...record.data,
-        id: undefined,
-        createdAt: new Date().toISOString(),
-      }),
-      cloudOwnerEmail: session?.user?.email?.toLowerCase(),
-      pendingSync: Boolean(session?.user?.email),
-    };
-    upsertLkpdHistory(duplicate);
-    setLkpdHistory(loadLkpdHistory());
-    saveLkpdActive({
-      id: duplicate.id,
-      title: duplicate.title,
-      structured: duplicate.data,
+  const allRecentRows = useMemo<RecentDocRow[]>(() => {
+    const modulRows: RecentDocRow[] = modules.map((record) => {
+      const info = record.data?.informasiUmum;
+      const kelasFase = [
+        record.kelas ? `Kelas ${record.kelas}` : "",
+        record.fase ? `Fase ${record.fase}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const instansi = info?.namaInstitusi || info?.namaPenyusun || "";
+      const materi = record.materi || info?.bab || "";
+
+      return {
+        id: `modul:${record.id}`,
+        rawId: record.id,
+        kind: "modul",
+        kindLabel: "Modul",
+        title: record.mapel || record.title || "Modul Ajar",
+        meta: [kelasFase, materi || instansi].filter(Boolean).join(" · ") || "Modul Ajar",
+        updatedAt: record.updatedAt,
+        href: `/editor?moduleId=${encodeURIComponent(record.id)}`,
+        modulData: record.data,
+      };
     });
-    router.push("/lkpd/editor");
-  };
 
-  const handleDeleteLkpd = async (id: string) => {
-    setLkpdHistory(deleteLkpdHistory(id));
-    if (!session?.user?.email) return;
-    try {
-      await deleteCloudLkpdRecord(id);
-      clearLkpdDeletedId(id);
-    } catch {
-      // Tombstone remains local and is retried when the device is online.
-    }
-  };
+    const lkpdRows: RecentDocRow[] = ENABLE_LKPD
+      ? lkpdHistory.map((record) => {
+          const info = record.data?.identitas;
+          const kelasFase = [
+            info?.kelas ? `Kelas ${info.kelas}` : "",
+            info?.fase ? `Fase ${info.fase}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return {
+            id: `lkpd:${record.id}`,
+            rawId: record.id,
+            kind: "lkpd",
+            kindLabel: "LKPD",
+            title: record.title || info?.mataPelajaran || "LKPD",
+            meta: [kelasFase, info?.materi].filter(Boolean).join(" · ") || "Lembar Kerja",
+            updatedAt: record.updatedAt,
+            href: `/lkpd/editor?lkpdId=${encodeURIComponent(record.id)}`,
+            lkpdRecord: record,
+          };
+        })
+      : [];
 
-  const handleDownloadLkpd = async (
-    record: ModuleRecord<StructuredLkpdData>,
-  ) => {
-    setIsExporting(true);
-    try {
-      await downloadLkpdDocx(record.data);
-      showToast("Dokumen LKPD berhasil diunduh.");
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Gagal mengunduh dokumen LKPD.",
-      );
-    } finally {
-      setIsExporting(false);
-    }
-  };
+    const assessRows: RecentDocRow[] = assessments.map((record) => ({
+      id: `assesmen:${record.id}`,
+      rawId: record.id,
+      kind: "assesmen",
+      kindLabel: "Asesmen",
+      title: record.title || "Paket Asesmen",
+      meta:
+        [
+          record.examLabel,
+          record.subject,
+          record.className ? `Kelas ${record.className}` : "",
+          `${record.itemCount} soal`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || "Paket Asesmen",
+      updatedAt: record.updatedAt,
+      href: `/assesmen/buat?paket=${encodeURIComponent(record.id)}`,
+    }));
+
+    return [...modulRows, ...lkpdRows, ...assessRows].sort(
+      (a, b) => parseTimestamp(b.updatedAt) - parseTimestamp(a.updatedAt)
+    );
+  }, [modules, lkpdHistory, assessments]);
+
+  const filteredRecentRows = useMemo(() => {
+    const list =
+      activeFilter === "semua"
+        ? allRecentRows
+        : allRecentRows.filter((row) => row.kind === activeFilter);
+    return list.slice(0, 8);
+  }, [allRecentRows, activeFilter]);
 
   if (!mounted) return null;
 
@@ -284,543 +413,485 @@ export default function DashboardPage() {
     year: "numeric",
   });
 
-  const dailyTipIndex = new Date().getDay();
-  const tips = [
-    "Fase D mencakup kelas 7 sampai 9 SMP. Tujuan Pembelajaran harus merujuk CP Fase D, bukan per kelas.",
-    "PBL berakhir pada solusi atau ide. PjBL berakhir pada produk nyata yang bisa dipegang atau dipresentasikan.",
-    "Pertanyaan pemantik yang baik tidak bisa dijawab dengan ya atau tidak. Mulai dengan Mengapa atau Bagaimana.",
-    "Profil Pelajar Pancasila bukan hiasan. Pilih 2 hingga 3 dimensi yang benar-benar tercermin dalam kegiatan pembelajaran.",
-    "Asesmen formatif tidak harus berupa kuis. Observasi diskusi kelompok juga valid sebagai data capaian.",
-    "Diferensiasi proses artinya cara guru menyampaikan berbeda, bukan soalnya yang berbeda.",
-    "LKPD yang baik memandu siswa berpikir, bukan sekadar mengisi titik-titik.",
-  ];
-  const todayTip = tips[dailyTipIndex];
-
-  const models = [
-    { code: "pbl", name: "Problem-Based Learning", desc: "Pemecahan masalah nyata yang berakhir pada solusi.", label: "Model 01" },
-    { code: "pjbl", name: "Project-Based Learning", desc: "Pemecahan masalah nyata yang berakhir pada produk.", label: "Model 02" },
-    { code: "dl", name: "Discovery Learning", desc: "Penemuan konsep secara mandiri melalui eksplorasi.", label: "Model 03" },
-    { code: "il", name: "Inquiry Learning", desc: "Penyelidikan ilmiah berbasis pertanyaan.", label: "Model 04" },
-    { code: "cooperative", name: "Cooperative Learning", desc: "Kolaborasi terstruktur dalam kelompok kecil.", label: "Model 05" },
-    { code: "circ", name: "CIRC", desc: "Literasi membaca dan menulis secara kooperatif.", label: "Model 06" },
+  const filterTabs: { id: DocFilter; label: string; count: number }[] = [
+    { id: "semua", label: "Semua", count: allRecentRows.length },
+    { id: "modul", label: "Modul", count: modules.length },
+    ...(ENABLE_LKPD
+      ? [{ id: "lkpd" as const, label: "LKPD", count: lkpdHistory.length }]
+      : []),
+    { id: "assesmen", label: "Asesmen", count: assessments.length },
   ];
 
-  const faqs = [
-    {
-      q: "Apa itu Fase dalam Kurikulum Merdeka?",
-      a: "Fase mengelompokkan capaian pembelajaran berdasarkan rentang kelas, bukan per kelas. Fase D misalnya mencakup kelas 7, 8, dan 9 sekaligus. Guru menyusun modul berdasarkan fase, bukan kelas spesifik.",
-    },
-    {
-      q: "Apa bedanya PBL dan PjBL?",
-      a: "PBL (Problem-Based Learning) berakhir pada solusi atau rekomendasi. PjBL (Project-Based Learning) berakhir pada produk nyata yang bisa dilihat, dipegang, atau dipresentasikan. Keduanya dimulai dari masalah, tapi arahnya berbeda.",
-    },
-    {
-      q: "Apa itu format BSKAP?",
-      a: "BSKAP adalah Badan Standar, Kurikulum, dan Asesmen Pendidikan. Format BSKAP No. 032/H/KR/2024 adalah panduan resmi struktur modul ajar Kurikulum Merdeka yang terdiri dari tiga komponen: Informasi Umum, Komponen Inti, dan Lampiran.",
-    },
-    {
-      q: "Apa itu Capaian Pembelajaran?",
-      a: "Capaian Pembelajaran (CP) adalah kompetensi yang harus dicapai peserta didik di akhir fase. CP menggantikan KI dan KD dari Kurikulum 2013. Guru menjabarkan CP menjadi Tujuan Pembelajaran (TP) lalu menyusun Alur Tujuan Pembelajaran (ATP).",
-    },
-    {
-      q: "Apa itu Profil Pelajar Pancasila?",
-      a: "Profil Pelajar Pancasila adalah enam dimensi karakter yang ingin dikembangkan: Beriman dan Bertakwa, Berkebinekaan Global, Bergotong Royong, Mandiri, Bernalar Kritis, dan Kreatif. Modul ajar harus mencantumkan dimensi mana yang relevan dengan kegiatan pembelajaran.",
-    },
-    {
-      q: "Apa bedanya modul ajar dan RPP?",
-      a: "RPP (Rencana Pelaksanaan Pembelajaran) adalah dokumen perencanaan satu pertemuan dari Kurikulum 2013. Modul ajar Kurikulum Merdeka lebih lengkap: mencakup identitas, CP, TP, kegiatan pembelajaran per pertemuan, asesmen, dan lampiran seperti LKPD dan rubrik.",
-    },
-    {
-      q: "Apakah modul ajar harus sama untuk semua kelas dalam satu fase?",
-      a: "Tidak harus. Fase D misalnya mencakup kelas 7 hingga 9, tapi guru bisa menyusun modul per kelas sesuai kedalaman materi. Yang penting, Tujuan Pembelajaran tetap mengacu pada CP Fase D yang sama.",
-    },
-  ];
-
-  // Helper for staggered animations
-  const fadeItem = (delayIndex: number) => `animate-fade-in-up delay-[${delayIndex * 60}ms] fill-mode-both`;
+  const emptyCtaByFilter: Record<DocFilter, { label: string; href: string }> = {
+    semua: { label: "Buat Modul Ajar", href: "/create" },
+    modul: { label: "Buat Modul Ajar", href: "/create" },
+    lkpd: { label: "Buat LKPD", href: "/lkpd/create" },
+    assesmen: { label: "Buat Asesmen", href: "/assesmen/buat" },
+  };
 
   return (
-    <>
-      <style>{`
-        @keyframes fadeInUp {
-          from { opacity: 0; transform: translateY(12px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .animate-fade-in-up {
-          animation: fadeInUp 300ms ease-out forwards;
-        }
-        .fill-mode-both {
-          animation-fill-mode: both;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .animate-fade-in-up {
-            animation: none;
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        
-        .delay-\\[0ms\\] { animation-delay: 0ms; }
-        .delay-\\[60ms\\] { animation-delay: 60ms; }
-        .delay-\\[120ms\\] { animation-delay: 120ms; }
-        .delay-\\[180ms\\] { animation-delay: 180ms; }
-        .delay-\\[240ms\\] { animation-delay: 240ms; }
-        .delay-\\[300ms\\] { animation-delay: 300ms; }
-        .delay-\\[360ms\\] { animation-delay: 360ms; }
-        .delay-\\[420ms\\] { animation-delay: 420ms; }
-        
-        @keyframes subtlePulse {
-          0% { box-shadow: 0 0 0 0 rgba(42, 125, 110, 0.4); }
-          70% { box-shadow: 0 0 0 6px rgba(42, 125, 110, 0); }
-          100% { box-shadow: 0 0 0 0 rgba(42, 125, 110, 0); }
-        }
-        .animate-subtle-pulse {
-          animation: subtlePulse 2s infinite;
-        }
-      `}</style>
+    <div className="mx-auto w-full max-w-[1100px] px-4 py-4 sm:px-6 space-y-4">
+      <WorkspaceTour page="dashboard" />
 
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#2a7d6e] text-white px-5 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-fade-in-up text-[14px]">
-          <CheckCircle2 size={18} />
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md border border-[#c4ded8] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1a1917] shadow-md"
+        >
+          <CheckCircle2 size={13} className="text-[#2a7d6e] shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* ==================== ZONA 1: ORIENTASI ==================== */}
-      <div className="w-full bg-[#faf8f4] border-b border-[#e2dbd0] py-8 px-4">
-        <div className="max-w-5xl mx-auto w-full">
-          {/* 1A. Greeting Header */}
-          <div className={`flex flex-col md:flex-row md:items-start justify-between gap-6 ${fadeItem(0)}`}>
-            <div>
-              <div className="text-[11px] font-inter uppercase tracking-wide text-[#6b6862] mb-2">
-                {todayDate}
-              </div>
-              <h1 className="font-display text-[36px] font-semibold text-[#1a1917] mb-1">
-                Selamat datang kembali{userName ? `, ${userName}` : ""}.
-              </h1>
-              <p className="text-[14px] font-inter text-[#444340]">
-                Lanjutkan menyusun modul ajar atau mulai yang baru.
-              </p>
-            </div>
-            <Link
-              href="/create"
-              className="inline-flex items-center gap-2 bg-[#2a7d6e] text-white rounded-md px-5 h-[40px] text-[14px] font-medium hover:bg-[#1f6358] transition-colors shadow-sm self-start"
-            >
-              <Plus size={16} />
-              <span>Modul Baru</span>
-            </Link>
-          </div>
+      {/* Header Ruang Kerja Padat — 1 baris judul + hitungan inline + 1 aksi utama */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-[#e2dbd0]">
+        <div className="min-w-0">
+          <h1 className="font-display text-[19px] sm:text-[21px] font-semibold tracking-tight text-[#1a1917] leading-snug truncate">
+            {userName ? `Selamat datang, ${userName}` : "Ruang Kerja Modulin"}
+          </h1>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#6b6862] tabular-nums">
+            <span>{todayDate}</span>
+            <span aria-hidden="true">·</span>
+            <span>{modules.length} Modul</span>
+            {ENABLE_LKPD && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{lkpdHistory.length} LKPD</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span>{assessments.length} Asesmen</span>
+          </p>
+        </div>
 
-          {/* 1B. Stats Strip */}
-          <div className={`mt-6 bg-[#f0ebe0] rounded-xl p-5 md:px-8 md:py-5 flex flex-col md:flex-row gap-6 md:gap-0 justify-between ${fadeItem(1)}`}>
-            <div className="flex-1 flex items-start gap-3">
-              <FileText className="text-[#2a7d6e] shrink-0" size={20} />
-              <div>
-                <div className="text-[11px] font-inter uppercase text-[#6b6862] mb-1">Modul Aktif</div>
-                <div className="text-[15px] font-inter font-semibold text-[#1a1917]">{activeModule ? "1" : "0"}</div>
-              </div>
-            </div>
-            <div className="hidden md:block w-[1px] bg-[#e2dbd0] mx-6"></div>
-            <div className="flex-1 flex items-start gap-3">
-              <BadgeCheck className="text-[#2a7d6e] shrink-0" size={20} />
-              <div>
-                <div className="text-[11px] font-inter uppercase text-[#6b6862] mb-1">Format</div>
-                <div className="text-[15px] font-inter font-semibold text-[#1a1917]">BSKAP Resmi</div>
-              </div>
-            </div>
-            <div className="hidden md:block w-[1px] bg-[#e2dbd0] mx-6"></div>
-            <div className="flex-1 flex items-start gap-3">
-              <Download className={!activeModule ? "text-[#a09b93] shrink-0" : isExported ? "text-[#2a7d6e] shrink-0" : "text-[#d4940a] shrink-0"} size={20} />
-              <div>
-                <div className="text-[11px] font-inter uppercase text-[#6b6862] mb-1">Status Ekspor</div>
-                <div className={`text-[15px] font-inter font-semibold ${!activeModule ? "text-[#a09b93]" : isExported ? "text-[#2a7d6e]" : "text-[#d4940a]"}`}>
-                  {!activeModule ? "Tidak Ada Modul" : isExported ? "Sudah Diekspor" : "Belum Diekspor"}
-                </div>
-              </div>
-            </div>
-            <div className="hidden md:block w-[1px] bg-[#e2dbd0] mx-6"></div>
-            <div className="flex-1 flex items-start gap-3">
-              <BookOpen className="text-[#2a7d6e] shrink-0" size={20} />
-              <div>
-                <div className="text-[11px] font-inter uppercase text-[#6b6862] mb-1">
-                  {ENABLE_LKPD ? "LKPD Aktif" : "Kurikulum"}
-                </div>
-                <div className="text-[15px] font-inter font-semibold text-[#1a1917]">
-                  {ENABLE_LKPD ? lkpdHistory.length : "Merdeka"}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 1C. Progress Indicator */}
-          {activeModule && (
-            <div className={`mt-5 ${fadeItem(2)}`}>
-              <div className="flex items-center w-full max-w-2xl mx-auto md:mx-0">
-                {/* Step 1: Generate */}
-                <div className="flex flex-col items-center relative z-10">
-                  <div className="w-6 h-6 rounded-full bg-[#2a7d6e] flex items-center justify-center text-white">
-                    <Check size={14} />
-                  </div>
-                  <div className="text-[12px] font-inter text-[#2a7d6e] mt-2 absolute top-6 whitespace-nowrap">Generate</div>
-                </div>
-
-                <div className={`flex-1 h-[2px] mx-2 ${isEdited ? 'bg-[#2a7d6e]' : 'bg-[#e2dbd0]'}`}></div>
-
-                {/* Step 2: Edit */}
-                <div className="flex flex-col items-center relative z-10">
-                  {isEdited ? (
-                    <div className="w-6 h-6 rounded-full bg-[#2a7d6e] flex items-center justify-center text-white">
-                      <Check size={14} />
-                    </div>
-                  ) : (
-                    <div className="w-6 h-6 rounded-full border-2 border-[#2a7d6e] bg-[#faf8f4] flex items-center justify-center text-[11px] font-bold text-[#1a1917] animate-subtle-pulse">
-                      2
-                    </div>
-                  )}
-                  <div className={`text-[12px] font-inter mt-2 absolute top-6 whitespace-nowrap ${isEdited ? 'text-[#2a7d6e]' : 'text-[#1a1917] font-semibold'}`}>Edit</div>
-                </div>
-
-                <div className={`flex-1 h-[2px] mx-2 ${isExported ? 'bg-[#2a7d6e]' : 'bg-[#e2dbd0]'}`}></div>
-
-                {/* Step 3: Ekspor */}
-                <div className="flex flex-col items-center relative z-10">
-                  {isExported ? (
-                    <div className="w-6 h-6 rounded-full bg-[#2a7d6e] flex items-center justify-center text-white">
-                      <Check size={14} />
-                    </div>
-                  ) : (
-                    <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${isEdited ? 'border-[#2a7d6e] text-[#1a1917] bg-[#faf8f4] animate-subtle-pulse' : 'border-[#e2dbd0] text-[#6b6862] bg-[#faf8f4]'}`}>
-                      3
-                    </div>
-                  )}
-                  <div className={`text-[12px] font-inter mt-2 absolute top-6 whitespace-nowrap ${isExported ? 'text-[#2a7d6e]' : (isEdited ? 'text-[#1a1917] font-semibold' : 'text-[#6b6862]')}`}>Ekspor</div>
-                </div>
-              </div>
-
-              <div className="mt-9 text-[12px] font-inter text-[#6b6862]">
-                {!isEdited ? "Tinjau dan sesuaikan konten modul sebelum diekspor." : !isExported ? "Modul siap diunduh dalam format Word (DOCX)." : "Modul telah berhasil diekspor."}
-              </div>
-            </div>
-          )}
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            href="/create"
+            data-tour="dashboard-create-primary"
+            className="inline-flex h-7 items-center gap-1.5 rounded-sm bg-[#2a7d6e] px-2.5 text-[12px] font-medium text-white hover:bg-[#1f6358] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e] focus-visible:ring-offset-1 active:scale-[0.98] transition-colors duration-100"
+          >
+            <Plus size={13} />
+            <span>Buat Modul Ajar</span>
+          </Link>
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto w-full px-4 py-12">
-        {/* ==================== ZONA 2: KERJA ==================== */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 mb-16">
-          
-          {/* 2A. Kolom Kiri: Modul Aktif (8 cols) */}
-          <div className="md:col-span-8 flex flex-col">
-            <div className={`text-[11px] font-inter uppercase tracking-wide text-[#6b6862] mb-3 ${fadeItem(3)}`}>Modul Ajar Saya</div>
-            
-            {activeModule ? (
-              <div className={`bg-[#f0ebe0] border border-[#e2dbd0] rounded-xl p-8 hover:shadow-[0_4px_16px_rgba(26,25,23,0.08)] hover:-translate-y-[2px] transition-all duration-200 ${fadeItem(4)}`}>
-                <div className="flex items-center gap-3">
-                  <div className="bg-[#e6f3f0] text-[#2a7d6e] text-[11px] font-semibold px-2.5 py-0.5 rounded-full uppercase">
-                    {activeModule.modelPembelajaran?.namaModel || "Kurikulum Merdeka"}
-                  </div>
-                  <div className="bg-[#e8e1d3] text-[#6b6862] text-[11px] font-semibold px-2.5 py-0.5 rounded-full uppercase">
-                    Fase {activeModule.informasiUmum.fase}
-                  </div>
-                </div>
-
-                <h2 className="font-display text-[28px] font-semibold text-[#1a1917] mt-3">
-                  {activeModule.informasiUmum.mataPelajaran ? `Modul Ajar: ${activeModule.informasiUmum.mataPelajaran}` : moduleTitle}
-                </h2>
-
-                <div className="text-[13px] font-inter text-[#6b6862] mt-1">
-                  {activeModule.informasiUmum.namaInstitusi} &middot; Kelas {activeModule.informasiUmum.kelas} &middot; TA {activeModule.informasiUmum.tahunPenyusunan || "2026/2027"}
-                </div>
-
-                <div className="h-[1px] bg-[#e2dbd0] my-4"></div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-[11px] font-inter text-[#a09b93] mb-1">
-                      <BookOpen size={14} className="text-[#2a7d6e]" />
-                      <span>Materi</span>
-                    </div>
-                    <div className="text-[13px] font-inter text-[#444340] line-clamp-2">
-                      {activeModule.materiAlatBahan?.materiUtama || "-"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5 text-[11px] font-inter text-[#a09b93] mb-1">
-                      <User size={14} className="text-[#2a7d6e]" />
-                      <span>Penyusun</span>
-                    </div>
-                    <div className="text-[13px] font-inter text-[#444340] line-clamp-2">
-                      {activeModule.informasiUmum.namaPenyusun}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5 text-[11px] font-inter text-[#a09b93] mb-1">
-                      <Clock size={14} className="text-[#2a7d6e]" />
-                      <span>Alokasi Waktu</span>
-                    </div>
-                    <div className="text-[13px] font-inter text-[#444340] line-clamp-2">
-                      {activeModule.informasiUmum.alokasiWaktu}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="h-[1px] bg-[#e2dbd0] my-4"></div>
-
-                <div className="flex items-center gap-3">
-                  <Link
-                    href="/editor?active=1"
-                    onClick={handleEditorClick}
-                    className="flex-1 flex items-center justify-center gap-2 bg-[#2a7d6e] text-white rounded-md h-[44px] text-[14px] font-medium hover:bg-[#1f6358] transition-colors"
-                  >
-                    Buka di Editor
-                  </Link>
-                  <button
-                    onClick={() => handleDownloadDocx(activeModule)}
-                    disabled={isExporting}
-                    className="flex-1 flex items-center justify-center gap-2 border border-[#e2dbd0] bg-transparent text-[#1a1917] rounded-md h-[44px] text-[14px] font-medium hover:bg-[#e8e1d3] transition-colors disabled:opacity-50"
-                  >
-                    <Download size={16} />
-                    <span>{isExporting ? "Memproses..." : "Unduh Word"}</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className={`bg-[#f0ebe0] border border-dashed border-[#e2dbd0] rounded-xl p-12 text-center flex flex-col items-center ${fadeItem(4)}`}>
-                <div className="relative w-[120px] h-[100px] mb-6 mx-auto">
-                  {/* Card back */}
-                  <div className="absolute inset-x-4 top-0 h-[80px] bg-[#faf8f4] border border-[#e2dbd0] rounded-lg opacity-40 transform scale-90"></div>
-                  {/* Card middle */}
-                  <div className="absolute inset-x-2 top-2 h-[80px] bg-[#faf8f4] border border-[#e2dbd0] rounded-lg opacity-70 transform scale-95"></div>
-                  {/* Card front */}
-                  <div className="absolute inset-x-0 top-4 h-[80px] bg-[#faf8f4] border border-[#e2dbd0] rounded-lg shadow-sm p-3 flex flex-col gap-2">
-                    <div className="w-8 h-2 bg-[#2a7d6e] rounded-sm opacity-80"></div>
-                    <div className="w-3/4 h-1.5 bg-[#e8e1d3] rounded-sm mt-1"></div>
-                    <div className="w-1/2 h-1.5 bg-[#e8e1d3] rounded-sm"></div>
-                  </div>
-                </div>
-                <h2 className="font-display text-[22px] font-semibold text-[#1a1917] mb-2">Belum ada modul ajar.</h2>
-                <p className="text-[14px] font-inter text-[#6b6862] mb-6 max-w-sm">Buat modul pertamamu dan hemat hingga 5 jam kerja administratif.</p>
-                <Link
-                  href="/create"
-                  className="inline-flex items-center gap-2 bg-[#2a7d6e] text-white rounded-md px-6 h-[44px] text-[14px] font-medium hover:bg-[#1f6358] transition-colors"
-                >
-                  <Plus size={16} />
-                  <span>Buat Modul Ajar</span>
-                </Link>
-              </div>
-            )}
-          </div>
-
-          {/* 2B. Kolom Kanan: Quick Actions Panel (4 cols) */}
-          <div className="md:col-span-4 flex flex-col">
-            <div className={`text-[11px] font-inter uppercase tracking-wide text-[#6b6862] mb-3 ${fadeItem(4)}`}>Aksi Cepat</div>
-            
-            <div className={`bg-[#faf8f4] border border-[#e2dbd0] rounded-xl p-6 ${fadeItem(5)}`}>
-              <Link
-                href={activeModule ? "/editor?active=1" : "#"}
-                onClick={(e) => {
-                  if (!activeModule) e.preventDefault();
-                  else handleEditorClick();
-                }}
-                className={`flex items-center justify-center gap-2 w-full h-[48px] rounded-md mb-2 transition-colors ${activeModule ? "bg-[#e6f3f0] text-[#2a7d6e] hover:bg-[#d5ebe5]" : "bg-[#e6f3f0] text-[#2a7d6e] opacity-40 cursor-not-allowed"}`}
+      {/* Meja Kerja 2 Kolom Padat */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_288px] gap-4 items-start">
+        {/* Kolom Kiri (~70%): Daftar Dokumen Terbaru Terpadu */}
+        <section
+          aria-labelledby="recent-docs-heading"
+          data-tour="dashboard-recent"
+          className="min-w-0 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="recent-docs-heading"
+                className="font-sans text-[12.5px] font-semibold text-[#1a1917]"
               >
-                <span className="text-[14px] font-medium">Lanjut Edit Modul</span>
-                <ArrowRight size={16} />
-              </Link>
-              
-              <button
-                onClick={() => activeModule && handleDownloadDocx(activeModule)}
-                disabled={!activeModule || isExporting}
-                className={`flex items-center justify-center gap-2 w-full h-[48px] border border-[#e2dbd0] bg-[#faf8f4] text-[#1a1917] rounded-md mb-2 transition-colors ${activeModule ? "hover:bg-[#e8e1d3]" : "opacity-40 cursor-not-allowed"}`}
+                Perangkat ajar terbaru
+              </h2>
+              <div
+                role="tablist"
+                aria-label="Filter perangkat ajar"
+                className="inline-flex items-center gap-0.5 rounded-sm border border-[#e2dbd0] bg-[#f4f1ea] p-0.5"
               >
-                <Download size={16} />
-                <span className="text-[14px] font-medium">{isExporting ? "Memproses..." : "Unduh Word Sekarang"}</span>
-              </button>
-              
-              <Link
-                href="/create"
-                className="flex items-center justify-center gap-2 w-full h-[48px] bg-[#2a7d6e] text-white rounded-md hover:bg-[#1f6358] transition-colors"
-              >
-                <Plus size={16} />
-                <span className="text-[14px] font-medium">Modul Baru</span>
-              </Link>
-
-              {ENABLE_LKPD && (
-                <Link
-                  href="/lkpd/create"
-                  className="mt-2 flex items-center justify-center gap-2 w-full h-[48px] border border-[#b8c9c5] bg-[#e6f3f0] text-[#2a7d6e] rounded-md hover:bg-[#d5ebe5] transition-colors"
-                >
-                  <PlusCircle size={16} />
-                  <span className="text-[14px] font-medium">Buat LKPD</span>
-                </Link>
-              )}
-
-              {activeModule && !isExported && (
-                <>
-                  <div className="h-[1px] bg-[#e2dbd0] my-4"></div>
-                  <div className="bg-[#fef8e8] border-l-3 border-[#d4940a] rounded-md rounded-l-none p-3 flex flex-col gap-2">
-                    <div className="flex gap-2">
-                      <AlertCircle size={14} className="text-[#d4940a] shrink-0 mt-0.5" />
-                      <p className="text-[12px] font-inter text-[#444340] leading-snug">
-                        Modul ini belum diekspor. Unduh sebagai Word atau PDF sebelum digunakan di kelas.
-                      </p>
-                    </div>
-                    <button 
-                      onClick={() => handleDownloadDocx(activeModule)}
-                      className="text-[12px] font-inter text-[#2a7d6e] text-left hover:underline w-fit self-start ml-5"
+                {filterTabs.map((tab) => {
+                  const selected = activeFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveFilter(tab.id)}
+                      className={`inline-flex h-6 items-center gap-1 rounded-xs px-2 text-[11px] transition-colors duration-100 cursor-pointer ${
+                        selected
+                          ? "bg-white text-[#1a1917] font-semibold border border-[#e2dbd0]"
+                          : "text-[#5c5852] hover:text-[#1a1917] font-medium border border-transparent"
+                      }`}
                     >
-                      Unduh Sekarang
+                      <span>{tab.label}</span>
+                      <span className="text-[10px] tabular-nums text-[#8a847a]">
+                        {tab.count}
+                      </span>
                     </button>
-                  </div>
-                </>
-              )}
-
-              <div className="h-[1px] bg-[#e2dbd0] my-4"></div>
-
-              <div>
-                <div className="text-[10px] font-inter uppercase tracking-wide text-[#a09b93] mb-2">Tips Hari Ini</div>
-                <div className="flex gap-2">
-                  <Lightbulb size={14} className="text-[#2a7d6e] shrink-0 mt-0.5" />
-                  <p className="text-[13px] font-inter text-[#444340] leading-[1.6]">
-                    {todayTip}
-                  </p>
-                </div>
+                  );
+                })}
               </div>
-
             </div>
-          </div>
-        </div>
 
-        {ENABLE_LKPD && (
-          <section className="w-full border-b border-[#e2dbd0] bg-[#f5f0e6] px-4 py-10">
-            <div className="mx-auto max-w-5xl">
-              <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h2 className="font-display text-[26px] font-semibold text-[#1a1917]">
-                    LKPD Saya
-                  </h2>
-                  <p className="mt-1 text-[13px] text-[#6b6862]">
-                    Buka kembali LKPD yang tersimpan atau mulai lembar kerja baru.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href="/lkpd/create"
-                    className="inline-flex h-10 items-center gap-2 rounded-md bg-[#2a7d6e] px-4 text-[12px] font-medium text-white transition-colors hover:bg-[#1f6358]"
-                  >
-                    <Plus size={14} />
-                    Buat LKPD Manual
-                  </Link>
-                  <Link
-                    href="/lkpd/create?source=module"
-                    className="inline-flex h-10 items-center gap-2 rounded-md border border-[#b8c9c5] bg-white px-4 text-[12px] font-medium text-[#2a7d6e] transition-colors hover:bg-[#e6f3f0]"
-                  >
-                    <BookOpen size={14} />
-                    Buat dari Modul Ajar
-                  </Link>
-                </div>
-              </div>
-
-              {lkpdHistory.length > 0 ? (
-                <>
-                  <LkpdHistoryList
-                    items={lkpdHistory}
-                    limit={3}
-                    onOpen={handleOpenLkpd}
-                    onDuplicate={handleDuplicateLkpd}
-                    onDelete={handleDeleteLkpd}
-                    onDownload={handleDownloadLkpd}
-                  />
-                  {lkpdHistory.length > 3 ? (
-                    <div className="mt-4 text-right">
-                      <Link
-                        href="/lkpd/editor?history=1"
-                        className="text-[12px] font-medium text-[#2a7d6e] hover:underline"
-                      >
-                        Lihat semua LKPD →
-                      </Link>
-                    </div>
-                  ) : null}
-                </>
-              ) : (
-                <div className="rounded-xl border border-dashed border-[#c8beb0] bg-white px-6 py-9 text-center">
-                  <FileText size={28} className="mx-auto mb-2 text-[#a09b93]" />
-                  <p className="text-[14px] font-medium text-[#1a1917]">
-                    Belum ada LKPD.
-                  </p>
-                  <p className="mt-1 text-[12px] text-[#6b6862]">
-                    LKPD yang kamu buat akan tersimpan di perangkat ini.
-                  </p>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* ==================== ZONA 3: PENDUKUNG ==================== */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-          
-          {/* 3A. Section Model Pembelajaran */}
-          <div className={`lg:col-span-7 ${fadeItem(6)}`}>
-            <div className="mb-4">
-              <h3 className="text-[11px] font-inter uppercase tracking-wide text-[#6b6862]">Mulai dengan Model Pembelajaran</h3>
-              <p className="text-[13px] font-inter text-[#a09b93]">Pilih model dan langsung buat modul baru.</p>
-            </div>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {models.map((m) => (
-                <div 
-                  key={m.code}
-                  onClick={() => router.push(`/create?model=${m.code}`)}
-                  className="group bg-[#faf8f4] border border-[#e2dbd0] rounded-lg p-4 md:px-5 md:py-4 cursor-pointer hover:border-[#2a7d6e] hover:bg-[#e6f3f0] hover:-translate-y-[2px] transition-all duration-150 flex flex-col"
-                >
-                  <div className="text-[10px] font-inter uppercase text-[#2a7d6e] font-semibold mb-2">{m.label}</div>
-                  <div className="font-display text-[18px] font-semibold text-[#1a1917] mb-1">{m.name}</div>
-                  <div className="text-[12px] font-inter text-[#a09b93] line-clamp-1 mb-3 flex-1">{m.desc}</div>
-                  <div className="self-end mt-auto text-[#2a7d6e]">
-                    <ArrowRight size={14} />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <Link
+              href="/riwayat"
+              className="text-[11.5px] font-medium text-[#2a7d6e] hover:underline"
+            >
+              Semua riwayat
+            </Link>
           </div>
 
-          {/* 3B. Section Panduan Cepat */}
-          <div className={`lg:col-span-5 ${fadeItem(7)}`}>
-            <div className="mb-4">
-              <h3 className="text-[11px] font-inter uppercase tracking-wide text-[#6b6862]">Panduan Cepat</h3>
-              <p className="text-[13px] font-inter text-[#a09b93]">Pertanyaan umum seputar Kurikulum Merdeka.</p>
+          {filteredRecentRows.length === 0 ? (
+            <div className="rounded-md border border-[#e2dbd0] bg-white px-5 py-8 text-center">
+              <p className="text-[13.5px] font-medium text-[#1a1917]">
+                Belum ada{" "}
+                {activeFilter === "semua"
+                  ? "perangkat ajar"
+                  : filterTabs.find((t) => t.id === activeFilter)?.label}{" "}
+                yang tersimpan.
+              </p>
+              <p className="mt-1 text-[12px] text-[#6b6862]">
+                Dokumen yang kamu susun otomatis muncul di meja kerja ini.
+              </p>
+              <Link
+                href={emptyCtaByFilter[activeFilter].href}
+                className="mt-3.5 inline-flex h-8 items-center gap-1.5 rounded-sm bg-[#2a7d6e] px-3 text-[12.5px] font-medium text-white hover:bg-[#1f6358] transition-colors duration-100"
+              >
+                <Plus size={13} />
+                <span>{emptyCtaByFilter[activeFilter].label}</span>
+              </Link>
             </div>
-
-            <div className="border-t border-[#e2dbd0]">
-              {faqs.map((faq, idx) => {
-                const isOpen = openAccordion === idx;
+          ) : (
+            <div className="overflow-hidden rounded-md border border-[#e2dbd0] bg-white divide-y divide-[#ebe5db]">
+              {filteredRecentRows.map((row) => {
+                const isExportingRow = exportingKey === row.id;
                 return (
-                  <div key={idx} className="border-b border-[#e2dbd0] py-4">
-                    <button 
-                      onClick={() => setOpenAccordion(isOpen ? null : idx)}
-                      className="w-full flex items-center justify-between text-left focus:outline-none"
-                    >
-                      <span className="text-[14px] font-inter font-medium text-[#1a1917] pr-4">{faq.q}</span>
-                      <ChevronDown size={16} className={`text-[#a09b93] shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
-                    </button>
-                    <div 
-                      className="overflow-hidden transition-all duration-300 ease-in-out"
-                      style={{ maxHeight: isOpen ? "200px" : "0px", opacity: isOpen ? 1 : 0 }}
-                    >
-                      <p className="text-[13px] font-inter text-[#444340] leading-[1.7] pt-2 pb-1">
-                        {faq.a}
-                      </p>
+                  <div
+                    key={row.id}
+                    className="group flex items-center justify-between gap-3 px-3 py-2 hover:bg-[#faf8f4] transition-colors duration-100"
+                  >
+                    {row.lkpdRecord ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenLkpd(row.lkpdRecord!)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-[#ebe5db] bg-[#faf8f4] text-[#2a7d6e]">
+                          <BookOpen size={13} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-[12.5px] font-medium text-[#1a1917] group-hover:text-[#2a7d6e] transition-colors">
+                              {row.title}
+                            </span>
+                            <span className="shrink-0 rounded-xs bg-[#f4f1ea] px-1.5 py-0.5 text-[10px] font-medium text-[#5c5852]">
+                              {row.kindLabel}
+                            </span>
+                          </span>
+                          <span className="block truncate text-[11px] text-[#6b6862]">
+                            {row.meta}
+                          </span>
+                        </span>
+                      </button>
+                    ) : (
+                      <Link
+                        href={row.href}
+                        className="flex min-w-0 flex-1 items-center gap-2.5"
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-[#ebe5db] bg-[#faf8f4] text-[#2a7d6e]">
+                          {row.kind === "modul" ? (
+                            <FileText size={13} />
+                          ) : (
+                            <ClipboardList size={13} />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-[12.5px] font-medium text-[#1a1917] group-hover:text-[#2a7d6e] transition-colors">
+                              {row.title}
+                            </span>
+                            <span className="shrink-0 rounded-xs bg-[#f4f1ea] px-1.5 py-0.5 text-[10px] font-medium text-[#5c5852]">
+                              {row.kindLabel}
+                            </span>
+                          </span>
+                          <span className="block truncate text-[11px] text-[#6b6862]">
+                            {row.meta}
+                          </span>
+                        </span>
+                      </Link>
+                    )}
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="hidden sm:inline text-[11.5px] text-[#8a847a] tabular-nums whitespace-nowrap">
+                        {formatShortDate(row.updatedAt)}
+                      </span>
+                      {(row.modulData || row.lkpdRecord) && (
+                        <button
+                          type="button"
+                          disabled={exportingKey !== null}
+                          onClick={() => {
+                            if (row.modulData) {
+                              void handleDownloadModulDocx(row.modulData, row.id);
+                            } else if (row.lkpdRecord) {
+                              void handleDownloadLkpd(row.lkpdRecord, row.id);
+                            }
+                          }}
+                          title="Unduh Word (.docx)"
+                          aria-label={`Unduh Word ${row.title}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-transparent text-[#6b6862] hover:border-[#e2dbd0] hover:bg-white hover:text-[#1a1917] disabled:opacity-40 transition-colors duration-100 cursor-pointer"
+                        >
+                          {isExportingRow ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Download size={13} />
+                          )}
+                        </button>
+                      )}
+                      {row.lkpdRecord ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenLkpd(row.lkpdRecord!)}
+                          aria-label={`Buka ${row.title}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-[#8a847a] group-hover:text-[#2a7d6e] transition-colors cursor-pointer"
+                        >
+                          <ArrowUpRight size={14} />
+                        </button>
+                      ) : (
+                        <Link
+                          href={row.href}
+                          aria-label={`Buka ${row.title}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-[#8a847a] group-hover:text-[#2a7d6e] transition-colors"
+                        >
+                          <ArrowUpRight size={14} />
+                        </Link>
+                      )}
                     </div>
                   </div>
                 );
               })}
             </div>
-          </div>
+          )}
+        </section>
 
-        </div>
+        {/* Kolom Kanan (~30%): Lanjutkan Terakhir + Pintasan Buat Cepat */}
+        <aside className="space-y-3.5">
+          {/* Panel 1: Lanjutkan Terakhir */}
+          <section
+            aria-labelledby="resume-heading"
+            data-tour="dashboard-resume"
+            className="rounded-md border border-[#e2dbd0] bg-white p-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="resume-heading"
+                className="font-sans text-[11.5px] font-semibold text-[#6b6862]"
+              >
+                Lanjutkan terakhir
+              </h2>
+              {activeModule && (
+                <span className="rounded-xs bg-[#e6f3f0] px-1.5 py-0.5 text-[10px] font-medium text-[#1f6358]">
+                  Aktif
+                </span>
+              )}
+            </div>
 
+            {activeModule ? (
+              <>
+                <p className="mt-1.5 font-display text-[16.5px] font-semibold leading-snug text-[#1a1917]">
+                  {activeModule.informasiUmum.mataPelajaran
+                    ? `Modul Ajar ${activeModule.informasiUmum.mataPelajaran}`
+                    : moduleTitle}
+                </p>
+                <p className="mt-0.5 text-[11.5px] text-[#6b6862]">
+                  {activeModule.modelPembelajaran?.namaModel ||
+                    "Kurikulum Merdeka"}{" "}
+                  · Kelas {activeModule.informasiUmum.kelas || "-"} · Fase{" "}
+                  {activeModule.informasiUmum.fase || "-"}
+                </p>
+
+                <dl className="mt-2.5 pt-2.5 border-t border-[#ebe5db] space-y-1 text-[11.5px]">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[#8a847a] shrink-0">Instansi</dt>
+                    <dd className="text-[#2a2926] text-right truncate">
+                      {activeModule.informasiUmum.namaInstitusi || "—"}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[#8a847a] shrink-0">Alokasi</dt>
+                    <dd className="text-[#2a2926] text-right truncate">
+                      {activeModule.informasiUmum.alokasiWaktu || "—"}
+                    </dd>
+                  </div>
+                  {activeModule.materiAlatBahan?.materiUtama && (
+                    <div className="pt-0.5">
+                      <dt className="text-[#8a847a]">Materi pokok</dt>
+                      <dd className="mt-0.5 text-[#2a2926] line-clamp-2 leading-relaxed">
+                        {activeModule.materiAlatBahan.materiUtama}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                <div className="mt-3 grid grid-cols-2 gap-1.5">
+                  <Link
+                    href="/editor?active=1"
+                    onClick={handleEditorClick}
+                    className="inline-flex h-7 items-center justify-center gap-1 rounded-sm bg-[#2a7d6e] px-2 text-[11.5px] font-medium text-white hover:bg-[#1f6358] active:scale-[0.98] transition-colors duration-100"
+                  >
+                    <span>Buka Editor</span>
+                    <ArrowRight size={12} />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleDownloadModulDocx(activeModule, "active-modul")
+                    }
+                    disabled={exportingKey !== null}
+                    className="inline-flex h-7 items-center justify-center gap-1 rounded-sm border border-[#e2dbd0] bg-white px-2 text-[11.5px] font-medium text-[#1a1917] hover:bg-[#f2ede3] active:scale-[0.98] disabled:opacity-50 transition-colors duration-100 cursor-pointer"
+                  >
+                    {exportingKey === "active-modul" ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Download size={12} className="text-[#5c5852]" />
+                    )}
+                    <span>Unduh Word</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="mt-2.5">
+                <p className="text-[12.5px] text-[#5c5852] leading-relaxed">
+                  Belum ada draf modul yang sedang dibuka. Mulai susun modul
+                  ajar 10 komponen dan sunting langsung di lembar A4.
+                </p>
+                <Link
+                  href="/create"
+                  className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-sm bg-[#2a7d6e] px-3 text-[12.5px] font-medium text-white hover:bg-[#1f6358] transition-colors duration-100"
+                >
+                  <Plus size={13} />
+                  <span>Mulai Buat Modul</span>
+                </Link>
+              </div>
+            )}
+          </section>
+
+          {/* Panel 2: Pintasan Buat Perangkat + Penjelasan Istilah untuk Guru */}
+          <section
+            aria-labelledby="shortcuts-heading"
+            data-tour="dashboard-shortcuts"
+            className="rounded-md border border-[#e2dbd0] bg-white"
+          >
+            <div className="flex items-center justify-between gap-2 rounded-t-md border-b border-[#ebe5db] bg-[#faf8f4] px-3.5 py-2">
+              <h2
+                id="shortcuts-heading"
+                className="font-sans text-[11.5px] font-semibold text-[#5c5852]"
+              >
+                Buat perangkat baru
+              </h2>
+              <FieldInfoTip
+                label="Jenis perangkat ajar Modulin"
+                align="right"
+                text="Alur disarankan: susun Modul Ajar sebagai rencana mengajar, turunkan menjadi LKPD untuk lembar tugas siswa, lalu buat Paket Asesmen untuk ulangan (PH, UTS, UAS)."
+              />
+            </div>
+
+            <div className="divide-y divide-[#ebe5db]">
+              <div className="group flex items-start justify-between gap-2 px-3.5 py-2.5 hover:bg-[#faf8f4] transition-colors duration-100">
+                <Link href="/create" className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <FileText size={14} className="mt-0.5 text-[#2a7d6e] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-semibold text-[#1a1917] group-hover:text-[#2a7d6e] transition-colors">
+                      Modul Ajar{" "}
+                      <span className="font-normal text-[11px] text-[#7c776e]">
+                        (RPP Kurikulum Merdeka)
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#6b6862] leading-snug">
+                      Rencana mengajar lengkap 10 komponen: tujuan, langkah kegiatan, rubrik, dan pengesahan.
+                    </p>
+                  </div>
+                </Link>
+                <div className="flex items-center gap-1 pt-0.5 shrink-0">
+                  <FieldInfoTip
+                    label="Modul Ajar"
+                    align="right"
+                    text="Acuan mengajar guru untuk satu bab/topik sesuai standar BSKAP Kurikulum Merdeka. Langsung dapat disunting di lembar A4 dan diekspor ke Word (.docx)."
+                  />
+                  <Link href="/create" aria-label="Buat Modul Ajar" className="text-[#9c968b] group-hover:text-[#2a7d6e]">
+                    <ArrowRight size={13} />
+                  </Link>
+                </div>
+              </div>
+
+              {ENABLE_LKPD && (
+                <div className="group flex items-start justify-between gap-2 px-3.5 py-2.5 hover:bg-[#faf8f4] transition-colors duration-100">
+                  <Link href="/lkpd/create" className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <BookOpen size={14} className="mt-0.5 text-[#2a7d6e] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-semibold text-[#1a1917] group-hover:text-[#2a7d6e] transition-colors">
+                        LKPD{" "}
+                        <span className="font-normal text-[11px] text-[#7c776e]">
+                          (Lembar Kerja Peserta Didik)
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#6b6862] leading-snug">
+                        Lembar tugas, latihan, atau praktikum siswa — bisa mandiri atau diturunkan dari Modul.
+                      </p>
+                    </div>
+                  </Link>
+                  <div className="flex items-center gap-1 pt-0.5 shrink-0">
+                    <FieldInfoTip
+                      label="LKPD"
+                      align="right"
+                      text="LKPD = Lembar Kerja Peserta Didik. Dibagikan ke siswa berisi materi ringkas, langkah kerja/soal latihan, refleksi, dan rubrik penilaian."
+                    />
+                    <Link href="/lkpd/create" aria-label="Buat LKPD" className="text-[#9c968b] group-hover:text-[#2a7d6e]">
+                      <ArrowRight size={13} />
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              <div className="group flex items-start justify-between gap-2 px-3.5 py-2.5 hover:bg-[#faf8f4] transition-colors duration-100">
+                <Link href="/assesmen/buat" className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <ClipboardList size={14} className="mt-0.5 text-[#2a7d6e] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-semibold text-[#1a1917] group-hover:text-[#2a7d6e] transition-colors">
+                      Asesmen{" "}
+                      <span className="font-normal text-[11px] text-[#7c776e]">
+                        (Soal PH, UTS, UAS)
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#6b6862] leading-snug">
+                      Kumpulan soal evaluasi (PG, isian/jodoh, esai) lengkap dengan kisi-kisi, kunci, dan skor.
+                    </p>
+                  </div>
+                </Link>
+                <div className="flex items-center gap-1 pt-0.5 shrink-0">
+                  <FieldInfoTip
+                    label="Paket Asesmen"
+                    align="right"
+                    text="Asesmen digunakan untuk mengukur capaian belajar lewat Penilaian Harian (PH), UTS, atau UAS beserta kisi-kisi soal dan pedoman penskoran."
+                  />
+                  <Link href="/assesmen/buat" aria-label="Buat Paket Asesmen" className="text-[#9c968b] group-hover:text-[#2a7d6e]">
+                    <ArrowRight size={13} />
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-b-md border-t border-[#ebe5db] bg-[#faf8f4] px-3.5 py-2">
+              <Link
+                href="/assesmen/sumber"
+                className="flex min-w-0 flex-1 items-center gap-2 text-[11.5px] font-medium text-[#5c5852] hover:text-[#1a1917] transition-colors"
+              >
+                <FolderOpen size={13} className="text-[#6b6862] shrink-0" />
+                <span className="truncate">Bank Sumber Materi</span>
+              </Link>
+              <div className="flex items-center gap-1 shrink-0">
+                <FieldInfoTip
+                  label="Bank Sumber Materi"
+                  align="right"
+                  text="Kumpulan Modul Ajar, LKPD, dan dokumen acuan milikmu yang dipakai sebagai bahan dasar agar soal asesmen sesuai materi yang diajarkan."
+                />
+                <Link href="/assesmen/sumber" aria-label="Buka Bank Sumber Materi" className="text-[#8a847a] hover:text-[#1a1917]">
+                  <ArrowUpRight size={13} />
+                </Link>
+              </div>
+            </div>
+          </section>
+        </aside>
       </div>
-    </>
+    </div>
   );
 }

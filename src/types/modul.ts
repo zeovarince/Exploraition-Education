@@ -1,5 +1,6 @@
 export interface ModulIdentitas {
   namaGuru: string;
+  nipGuru?: string;
   instansi: string;
   mataPelajaran: string;
   jenjang?: string; // PAUD, SD, SMP, SMA, SMK
@@ -11,6 +12,10 @@ export interface ModulIdentitas {
   topik?: string;
   alokasiWaktu?: string;
   jumlahPertemuan?: number;
+  namaKepalaSekolah?: string;
+  nipKepalaSekolah?: string;
+  kotaPengesahan?: string;
+  catatanKonteks?: string;
 }
 
 export interface ModelPembelajaran {
@@ -55,6 +60,7 @@ export interface StructuredModulAjarData {
     namaInstitusi: string;
     mataPelajaran?: string;
     tahunPenyusunan: string;
+    semester?: string;
     jenjangSekolah: string;
     fase: string;
     kelas: string;

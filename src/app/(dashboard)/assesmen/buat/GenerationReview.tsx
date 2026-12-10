@@ -1,9 +1,9 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { AlignmentType, BorderStyle, Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
-import { AlertCircle, ArrowLeft, Check, ChevronRight, CircleCheck, Download, FileText, History, Plus, RefreshCw, Save, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, ChevronRight, CircleCheck, Download, FileText, History, Plus, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
 import { saveAssessmentHistory } from "@/lib/assesmen/history";
 import { filterUserFacingWarnings } from "@/lib/assesmen/user-copy";
 import { supabase } from "@/lib/supabase/client";
@@ -572,14 +572,13 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
   return (
     <div className="space-y-5">
-      {step === 4 && <section className="space-y-5 rounded-2xl border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <StepTitle number="04" title="Penyusunan soal dan validasi" detail="Periksa ringkasan input, berikan persetujuan, lalu mulai penyusunan draf soal, kunci jawaban, rubrik, dan kisi-kisi." />
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#c8d9d4] bg-[#f3f8f6] px-3 py-1.5 text-[11px] font-semibold text-[#246b5e]"><Sparkles size={13} />Penyusunan Terstruktur · Kurikulum Merdeka</span>
+      {step === 4 && <section className="space-y-5 rounded-md border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <StepTitle number="4" title="Penyusunan soal dan validasi" detail="Periksa ringkasan input, berikan persetujuan, lalu mulai penyusunan draf soal, kunci jawaban, rubrik, dan kisi-kisi." />
         </div>
 
-        <div className="flex gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 text-xs leading-5 text-[#416b60]">
-          <Sparkles size={17} className="mt-0.5 shrink-0" />
+        <div className="flex gap-3 rounded-md border border-[#d7e7e2] bg-[#f3f8f6] p-4 text-[12.5px] leading-relaxed text-[#416b60]">
+          <FileText size={16} className="mt-0.5 shrink-0 text-[#2a7d6e]" />
           <p>Modulin menyusun draf soal secara bertahap sesuai aturan asesmen dan {input.sourceMode === "manual" ? "materi serta indikator kisi-kisi yang Anda isi" : "materi dari Modul/LKPD yang Anda pilih"}. Nomor, bentuk soal, indikator, dan pembobotan skor mengikuti kisi-kisi Anda secara konsisten. Untuk paket berjumlah banyak, proses ini membutuhkan sekitar 20–60 detik.</p>
         </div>
 
@@ -590,17 +589,17 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
           <Summary label="Soal / skor maks." value={totalPlanned + " soal · " + input.maxPoints + " poin"} />
         </div>
 
-        <div className="rounded-xl border border-[#e2dbd8] bg-[#faf8f4] p-4">
+        <div className="rounded-md border border-[#e2dbd8] bg-[#faf8f4] p-4">
           <h3 className="text-sm font-semibold text-[#1a1917]">Cakupan kisi-kisi</h3>
           <div className="mt-3 space-y-2">
-            {input.rows.map((row) => <div key={row.id} className="flex flex-col gap-1 rounded-lg bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+            {input.rows.map((row) => <div key={row.id} className="flex flex-col gap-1 rounded-md bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
               <div><p className="text-xs font-semibold text-[#1a1917]">{row.chapter}</p><p className="mt-1 text-[11px] text-[#6b6862]">{row.indicator}</p></div>
               <p className="text-[10px] font-medium text-[#6b6862]">{(Object.keys(QUESTION_LABELS) as AssessmentQuestionKind[]).filter((kind) => row.counts[kind] > 0).map((kind) => kindName(kind) + ": " + row.counts[kind]).join(" · ")}</p>
             </div>)}
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4">
+        <div className="rounded-md border border-[#d7e7e2] bg-[#f3f8f6] p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#246b5e]"><ShieldCheck size={17} />Validasi sebelum mulai</div>
           <ul className="mt-2 space-y-1 text-xs leading-5 text-[#416b60]">
             <li>• {input.rows.length} baris kisi-kisi siap digunakan sebagai acuan penyusunan soal.</li>
@@ -611,31 +610,31 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 
         <AiConsent checked={aiConsent} disabled={generationStatus === "generating"} sourceMode={input.sourceMode} sourceCount={input.sources.length} onChange={setAiConsent} />
 
-        {generationError && <div role="alert" className="flex gap-3 rounded-xl border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]"><AlertCircle size={18} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Penyusunan soal belum berhasil</p><p className="mt-1 text-xs leading-5">{generationError} Draf yang sebelumnya tersimpan tidak berubah; Anda dapat mencoba lagi.</p></div></div>}
-        {items.length > 0 && generationStatus === "failed" && <button type="button" onClick={() => setStep(5)} className="rounded-lg border border-[#c8d9d4] px-3 py-2 text-xs font-semibold text-[#246b5e]">Buka draf tersimpan ({items.length} soal)</button>}
+        {generationError && <div role="alert" className="flex gap-3 rounded-md border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]"><AlertCircle size={18} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Penyusunan soal belum berhasil</p><p className="mt-1 text-xs leading-5">{generationError} Draf yang sebelumnya tersimpan tidak berubah; Anda dapat mencoba lagi.</p></div></div>}
+        {items.length > 0 && generationStatus === "failed" && <button type="button" onClick={() => setStep(5)} className="rounded-sm border border-[#c8d9d4] px-3 py-2 text-xs font-semibold text-[#246b5e]">Buka draf tersimpan ({items.length} soal)</button>}
         {items.length > 0 && generationStatus !== "generating" && <p className="text-[11px] leading-5 text-[#77736c]">Penyusunan ulang penuh akan mengganti {items.length} butir draf saat ini setelah berhasil. Versi yang sudah disetujui tetap tersimpan di riwayat.</p>}
 
         <div className="flex flex-col-reverse justify-between gap-2 border-t border-[#ebe5db] pt-4 sm:flex-row">
-          <button type="button" disabled={generationStatus === "generating"} onClick={onBackToBlueprint} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862] disabled:opacity-50"><ArrowLeft size={16} />Kembali ke kisi-kisi</button>
-          <button type="button" disabled={generationStatus === "generating" || !aiConsent || !input.rows.length || !totalPlanned} onClick={() => void startAiGeneration()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{generationStatus === "generating" ? "Sedang menyusun draf soal…" : items.length ? "Susun ulang draf soal" : "Mulai susun soal"}<ChevronRight size={16} /></button>
+          <button type="button" disabled={generationStatus === "generating"} onClick={onBackToBlueprint} className="inline-flex h-10 items-center gap-2 self-start rounded-sm border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862] disabled:opacity-50"><ArrowLeft size={16} />Kembali ke kisi-kisi</button>
+          <button type="button" disabled={generationStatus === "generating" || !aiConsent || !input.rows.length || !totalPlanned} onClick={() => void startAiGeneration()} className="inline-flex h-10 items-center justify-center gap-2 rounded-sm bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{generationStatus === "generating" ? "Sedang menyusun draf soal…" : items.length ? "Susun ulang draf soal" : "Mulai susun soal"}<ChevronRight size={16} /></button>
         </div>
       </section>}
 
-      {step === 5 && <section className="space-y-5 rounded-2xl border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
+      {step === 5 && <section className="space-y-5 rounded-md border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <StepTitle number="05" title="Editor dan persetujuan" detail="Edit naskah, kunci, rubrik, skor, indikator, serta cek referensi sebelum menyetujui versi." />
           <span className={"inline-flex w-fit items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold " + (assessmentStatus === "APPROVED" ? "bg-[#e9f5ee] text-[#35764d]" : "bg-[#fff6df] text-[#8a650e]")}><CircleCheck size={13} />V{versionNumber} · {statusLabel}</span>
         </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4 sm:flex-row sm:items-start">
+        <div className="flex flex-col gap-3 rounded-md border border-[#d7e7e2] bg-[#f3f8f6] p-4 sm:flex-row sm:items-start">
           <Save size={17} className="mt-0.5 shrink-0 text-[#246b5e]" />
           <div className="text-xs leading-5 text-[#416b60]"><p className="font-semibold">Draf tersimpan otomatis di perangkat ini</p><p>Perubahan dan riwayat versi Anda tetap terjaga di perangkat ini agar tidak hilang saat proses penyusunan diulang atau terputus.</p></div>
         </div>
         {items.length > 0 && hasPreviewPlaceholder(items)
-          ? <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Draf ini masih memuat teks contoh bertanda [CONTOH]. Susun ulang soal pada tahap 4 atau ganti seluruh teks [CONTOH] sebelum menyetujui paket.</p></div>
+          ? <div className="flex gap-3 rounded-md border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Draf ini masih memuat teks contoh bertanda [CONTOH]. Susun ulang soal pada tahap 4 atau ganti seluruh teks [CONTOH] sebelum menyetujui paket.</p></div>
           : lastGeneration && items.length > 0 && (() => {
             const teacherWarnings = filterUserFacingWarnings(lastGeneration.warnings);
-            return <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><div><p>Draf asesmen telah selesai disusun. Mohon periksa kembali setiap butir soal, kunci jawaban, rubrik penilaian, dan kesesuaian materi sebelum menyetujui paket.</p>{teacherWarnings.length > 0 && <ul className="mt-1 space-y-0.5">{teacherWarnings.map((warning, index) => <li key={index}>• {warning}</li>)}</ul>}</div></div>;
+            return <div className="flex gap-3 rounded-md border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><div><p>Draf asesmen telah selesai disusun. Mohon periksa kembali setiap butir soal, kunci jawaban, rubrik penilaian, dan kesesuaian materi sebelum menyetujui paket.</p>{teacherWarnings.length > 0 && <ul className="mt-1 space-y-0.5">{teacherWarnings.map((warning, index) => <li key={index}>• {warning}</li>)}</ul>}</div></div>;
           })()}
         {items.length > 0 && !aiConsent && assessmentStatus !== "APPROVED" && <AiConsent compact checked={aiConsent} disabled={Boolean(regeneratingItemId)} sourceMode={input.sourceMode} sourceCount={input.sources.length} onChange={setAiConsent} />}
 
@@ -646,10 +645,10 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
           <Summary label="Versi disetujui" value={versions.length.toString()} />
         </div>
 
-        {items.length === 0 && <div className="rounded-xl border border-dashed border-[#e2dbd0] p-8 text-center"><p className="text-sm font-semibold">Belum ada draf soal.</p><button type="button" onClick={() => setStep(4)} className="mt-3 rounded-lg bg-[#2a7d6e] px-3 py-2 text-xs font-semibold text-white">Buka tahap penyusunan</button></div>}
+        {items.length === 0 && <div className="rounded-md border border-dashed border-[#e2dbd0] p-8 text-center"><p className="text-sm font-semibold">Belum ada draf soal.</p><button type="button" onClick={() => setStep(4)} className="mt-3 rounded-md bg-[#2a7d6e] px-3 py-2 text-xs font-semibold text-white">Buka tahap penyusunan</button></div>}
 
         {items.length > 0 && <>
-          <div className={"rounded-xl border p-4 " + (issues.length ? "border-[#f0c9bf] bg-[#fff4f0]" : "border-[#b9d2ca] bg-[#f3f8f6]")}>
+          <div className={"rounded-md border p-4 " + (issues.length ? "border-[#f0c9bf] bg-[#fff4f0]" : "border-[#b9d2ca] bg-[#f3f8f6]")}>
             <div className="flex items-center gap-2 text-sm font-semibold">{issues.length ? <AlertCircle size={17} className="text-[#a54b3e]" /> : <ShieldCheck size={17} className="text-[#246b5e]" />}{issues.length ? "Masih ada yang perlu diperbaiki" : "Validasi struktur lolos"}</div>
             {issues.length > 0
               ? <ul className="mt-2 max-h-36 space-y-1 overflow-auto text-xs leading-5 text-[#8c4436]">{issues.map((issue, index) => <li key={index}>• {issue}</li>)}</ul>
@@ -657,20 +656,20 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
           </div>
 
           <div className="space-y-4">
-            {items.map((item) => <article key={item.id} className="rounded-xl border border-[#e2dbd0] bg-white p-4 sm:p-5">
+            {items.map((item) => <article key={item.id} className="rounded-md border border-[#e2dbd0] bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eee8de] pb-3">
                 <div><p className="text-xs font-bold uppercase tracking-wide text-[#2a7d6e]">Soal {item.number} · {kindName(item.kind)} · {item.points} poin</p><p className="mt-1 text-xs text-[#6b6862]">{item.chapter} · {item.indicator}</p></div>
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#444340]"><input type="checkbox" checked={item.reviewed} disabled={assessmentStatus === "APPROVED"} onChange={(event) => updateQuestion(item.id, { reviewed: event.target.checked })} className="h-4 w-4 accent-[#2a7d6e]" />Sudah saya tinjau</label>
               </div>
 
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="block text-[11px] font-semibold text-[#5c574d]">Materi / bab<input disabled={assessmentStatus === "APPROVED"} value={item.chapter} onChange={(event) => updateQuestion(item.id, { chapter: event.target.value })} className="mt-1 h-9 w-full rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" /></label>
-                <label className="block text-[11px] font-semibold text-[#5c574d]">Indikator<input disabled={assessmentStatus === "APPROVED"} value={item.indicator} onChange={(event) => updateQuestion(item.id, { indicator: event.target.value })} className="mt-1 h-9 w-full rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" /></label>
+                <label className="block text-[11px] font-semibold text-[#5c574d]">Materi / bab<input disabled={assessmentStatus === "APPROVED"} value={item.chapter} onChange={(event) => updateQuestion(item.id, { chapter: event.target.value })} className="mt-1 h-9 w-full rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" /></label>
+                <label className="block text-[11px] font-semibold text-[#5c574d]">Indikator<input disabled={assessmentStatus === "APPROVED"} value={item.indicator} onChange={(event) => updateQuestion(item.id, { indicator: event.target.value })} className="mt-1 h-9 w-full rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" /></label>
               </div>
 
-              <label className="mt-3 block text-[11px] font-semibold text-[#5c574d]">Naskah soal<textarea disabled={assessmentStatus === "APPROVED"} value={item.prompt} onChange={(event) => updateQuestion(item.id, { prompt: event.target.value })} rows={3} className="mt-1 w-full rounded-lg border border-[#e2dbd0] p-3 text-sm leading-5 disabled:bg-[#f5f0e6]" /></label>
+              <label className="mt-3 block text-[11px] font-semibold text-[#5c574d]">Naskah soal<textarea disabled={assessmentStatus === "APPROVED"} value={item.prompt} onChange={(event) => updateQuestion(item.id, { prompt: event.target.value })} rows={3} className="mt-1 w-full rounded-sm border border-[#e2dbd0] p-3 text-sm leading-5 disabled:bg-[#f5f0e6]" /></label>
 
-              {(item.kind === "pg" || item.kind === "pg_kompleks") && <div className="mt-3 rounded-lg border border-[#eee8de] p-3">
+              {(item.kind === "pg" || item.kind === "pg_kompleks") && <div className="mt-3 rounded-md border border-[#eee8de] p-3">
                 <p className="text-[11px] font-semibold text-[#5c574d]">Opsi jawaban · centang kunci yang benar</p>
                 <div className="mt-2 space-y-2">{item.options.map((option, optionIndex) => <div key={option.label} className="flex items-center gap-2">
                   <label className="flex w-10 shrink-0 items-center gap-2 text-xs font-semibold text-[#5c574d]"><input type="checkbox" disabled={assessmentStatus === "APPROVED"} checked={option.isCorrect} aria-label={"Tandai opsi " + option.label + " sebagai kunci"} onChange={(event) => {
@@ -680,104 +679,104 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
                   <input disabled={assessmentStatus === "APPROVED"} value={option.text} onChange={(event) => {
                     const options = item.options.map((current, index) => index === optionIndex ? { ...current, text: event.target.value } : current);
                     updateQuestion(item.id, { options });
-                  }} aria-label={"Teks opsi " + option.label} className="h-9 min-w-0 flex-1 rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
+                  }} aria-label={"Teks opsi " + option.label} className="h-9 min-w-0 flex-1 rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
                 </div>)}</div>
                 <p className="mt-2 text-[10px] text-[#6b6862]">Kunci saat ini: {questionAnswerSummary(item)}{item.kind === "pg_kompleks" ? " · minimal dua jawaban benar" : " · tepat satu jawaban benar"}</p>
               </div>}
 
-              {item.kind === "menjodohkan" && <div className="mt-3 rounded-lg border border-[#eee8de] p-3">
+              {item.kind === "menjodohkan" && <div className="mt-3 rounded-md border border-[#eee8de] p-3">
                 <p className="text-[11px] font-semibold text-[#5c574d]">Pasangan pernyataan dan jawaban</p>
                 <div className="mt-2 space-y-2">{item.pairs.map((pair, pairIndex) => <div key={pairIndex} className="grid gap-2 sm:grid-cols-2">
                   <input disabled={assessmentStatus === "APPROVED"} value={pair.left} onChange={(event) => {
                     const pairs = item.pairs.map((current, index) => index === pairIndex ? { ...current, left: event.target.value } : current);
                     updateQuestion(item.id, { pairs });
-                  }} aria-label={"Pernyataan pasangan " + (pairIndex + 1)} className="h-9 rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
+                  }} aria-label={"Pernyataan pasangan " + (pairIndex + 1)} className="h-9 rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
                   <input disabled={assessmentStatus === "APPROVED"} value={pair.right} onChange={(event) => {
                     const pairs = item.pairs.map((current, index) => index === pairIndex ? { ...current, right: event.target.value } : current);
                     updateQuestion(item.id, { pairs });
-                  }} aria-label={"Jawaban pasangan " + (pairIndex + 1)} className="h-9 rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
+                  }} aria-label={"Jawaban pasangan " + (pairIndex + 1)} className="h-9 rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
                 </div>)}</div>
                 <p className="mt-2 text-[10px] text-[#6b6862]">Kunci pasangan: {questionAnswerSummary(item)}</p>
               </div>}
 
-              {item.kind === "esai" && <div className="mt-3 space-y-3 rounded-lg border border-[#eee8de] p-3">
-                <label className="block text-[11px] font-semibold text-[#5c574d]">Jawaban yang diharapkan<textarea disabled={assessmentStatus === "APPROVED"} value={item.answerKey} onChange={(event) => updateQuestion(item.id, { answerKey: event.target.value })} rows={2} className="mt-1 w-full rounded-lg border border-[#e2dbd0] p-2 text-xs disabled:bg-[#f5f0e6]" /></label>
+              {item.kind === "esai" && <div className="mt-3 space-y-3 rounded-md border border-[#eee8de] p-3">
+                <label className="block text-[11px] font-semibold text-[#5c574d]">Jawaban yang diharapkan<textarea disabled={assessmentStatus === "APPROVED"} value={item.answerKey} onChange={(event) => updateQuestion(item.id, { answerKey: event.target.value })} rows={2} className="mt-1 w-full rounded-sm border border-[#e2dbd0] p-2 text-xs disabled:bg-[#f5f0e6]" /></label>
                 <div><p className="text-[11px] font-semibold text-[#5c574d]">Rubrik esai (total saat ini {roundPoints(item.rubric.reduce((sum, criterion) => sum + criterion.points, 0))} poin)</p>
                   <div className="mt-2 space-y-2">{item.rubric.map((criterion, criterionIndex) => <div key={criterion.id} className="grid gap-2 sm:grid-cols-[1fr_100px_auto]">
                     <input disabled={assessmentStatus === "APPROVED"} value={criterion.criterion} onChange={(event) => {
                       const rubric = item.rubric.map((current, index) => index === criterionIndex ? { ...current, criterion: event.target.value } : current);
                       updateQuestion(item.id, { rubric });
-                    }} aria-label="Kriteria rubrik" className="h-9 rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
+                    }} aria-label="Kriteria rubrik" className="h-9 rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
                     <input disabled={assessmentStatus === "APPROVED"} type="number" min={0} step={0.01} value={criterion.points} onChange={(event) => {
                       const rubric = item.rubric.map((current, index) => index === criterionIndex ? { ...current, points: Number(event.target.value) || 0 } : current);
                       updateQuestion(item.id, { rubric });
-                    }} aria-label="Skor kriteria" className="h-9 rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
-                    <button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => updateQuestion(item.id, { rubric: item.rubric.filter((_, index) => index !== criterionIndex) })} className="h-9 rounded-lg border border-[#e2dbd0] px-3 text-[10px] font-semibold text-[#8a625a] disabled:opacity-40">Hapus</button>
+                    }} aria-label="Skor kriteria" className="h-9 rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" />
+                    <button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => updateQuestion(item.id, { rubric: item.rubric.filter((_, index) => index !== criterionIndex) })} className="h-9 rounded-sm border border-[#e2dbd0] px-3 text-[10px] font-semibold text-[#8a625a] disabled:opacity-40">Hapus</button>
                   </div>)}</div>
-                  <button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => updateQuestion(item.id, { rubric: [...item.rubric, { id: "rubric-" + Date.now(), criterion: "", points: 0 }] })} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-[#c8d9d4] px-2.5 py-1.5 text-[10px] font-semibold text-[#246b5e] disabled:opacity-40"><Plus size={12} />Tambah kriteria</button>
+                  <button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => updateQuestion(item.id, { rubric: [...item.rubric, { id: "rubric-" + Date.now(), criterion: "", points: 0 }] })} className="mt-2 inline-flex items-center gap-1 rounded-md border border-[#c8d9d4] px-2.5 py-1.5 text-[10px] font-semibold text-[#246b5e] disabled:opacity-40"><Plus size={12} />Tambah kriteria</button>
                 </div>
               </div>}
 
               <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_150px]">
-                <div className="rounded-lg bg-[#faf8f4] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#77736c]">Referensi</p>{item.sourceReferences.length
+                <div className="rounded-md bg-[#faf8f4] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#77736c]">Referensi</p>{item.sourceReferences.length
                   ? <ul className="mt-1 space-y-1 text-xs text-[#5c574d]">{item.sourceReferences.map((reference) => <li key={reference.id}>• {reference.kind}: {reference.title} · {reference.chapter}{reference.excerpt && <blockquote className="mt-1 border-l-2 border-[#c8d9d4] pl-2 text-[11px] italic leading-5 text-[#6b6862]">“{reference.excerpt}”</blockquote>}</li>)}</ul>
                   : <p className="mt-1 text-xs text-[#5c574d]">Buat Sendiri · tanpa dokumen referensi</p>}</div>
-                <label className="block text-[11px] font-semibold text-[#5c574d]">Skor butir<input disabled={assessmentStatus === "APPROVED"} type="number" min={0} step={0.01} value={item.points} onChange={(event) => updateQuestion(item.id, { points: Number(event.target.value) || 0 })} className="mt-1 h-9 w-full rounded-lg border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" /></label>
+                <label className="block text-[11px] font-semibold text-[#5c574d]">Skor butir<input disabled={assessmentStatus === "APPROVED"} type="number" min={0} step={0.01} value={item.points} onChange={(event) => updateQuestion(item.id, { points: Number(event.target.value) || 0 })} className="mt-1 h-9 w-full rounded-sm border border-[#e2dbd0] px-2 text-xs disabled:bg-[#f5f0e6]" /></label>
               </div>
 
               <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#eee8de] pt-3">
-                <button type="button" disabled={assessmentStatus === "APPROVED" || Boolean(regeneratingItemId)} aria-busy={regeneratingItemId === item.id} onClick={() => void regenerateQuestion(item)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#c8d9d4] px-3 text-[11px] font-semibold text-[#246b5e] disabled:opacity-40"><RefreshCw size={13} className={regeneratingItemId === item.id ? "animate-spin" : undefined} />{regeneratingItemId === item.id ? "Membuat ulang…" : "Buat ulang butir"}</button>
-                <button type="button" disabled={assessmentStatus === "APPROVED" || regeneratingItemId === item.id} onClick={() => removeQuestion(item.id)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#ead2cc] px-3 text-[11px] font-semibold text-[#9b5145] disabled:opacity-40"><Trash2 size={13} />Hapus butir</button>
+                <button type="button" disabled={assessmentStatus === "APPROVED" || Boolean(regeneratingItemId)} aria-busy={regeneratingItemId === item.id} onClick={() => void regenerateQuestion(item)} className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-[#c8d9d4] px-3 text-[11px] font-semibold text-[#246b5e] disabled:opacity-40"><RefreshCw size={13} className={regeneratingItemId === item.id ? "animate-spin" : undefined} />{regeneratingItemId === item.id ? "Membuat ulang…" : "Buat ulang butir"}</button>
+                <button type="button" disabled={assessmentStatus === "APPROVED" || regeneratingItemId === item.id} onClick={() => removeQuestion(item.id)} className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-[#ead2cc] px-3 text-[11px] font-semibold text-[#9b5145] disabled:opacity-40"><Trash2 size={13} />Hapus butir</button>
               </div>
             </article>)}
           </div>
 
-          <section className="rounded-xl border border-[#e2dbd8] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-sm font-semibold text-[#1a1917]"><History size={16} className="text-[#2a7d6e]" />Riwayat versi</div>{assessmentStatus === "APPROVED" && <button type="button" onClick={() => beginRevision()} className="rounded-lg bg-[#2a7d6e] px-3 py-2 text-xs font-semibold text-white">Buat versi revisi</button>}</div>
-            {versions.length ? <div className="mt-3 space-y-2">{[...versions].reverse().map((version) => <div key={version.number} className="rounded-lg bg-[#faf8f4] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold text-[#1a1917]">Versi {version.number} · Disetujui</p><p className="mt-1 text-[10px] text-[#77736c]">{new Date(version.savedAt).toLocaleString("id-ID")} · {version.items.length} butir</p></div><div className="flex gap-2"><button type="button" onClick={() => setViewingVersion(viewingVersion === version.number ? null : version.number)} className="rounded-lg border border-[#e2dbd0] px-2.5 py-1.5 text-[10px] font-semibold text-[#5c574d]">{viewingVersion === version.number ? "Tutup" : "Lihat versi"}</button><button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => beginRevision(version.items)} className="rounded-lg border border-[#c8d9d4] px-2.5 py-1.5 text-[10px] font-semibold text-[#246b5e] disabled:opacity-40">Jadikan draf revisi</button></div></div>
-              {viewedSnapshot?.number === version.number && <ol className="mt-3 space-y-2 border-t border-[#e2dbd0] pt-3">{viewedSnapshot.items.map((item) => <li key={item.id} className="rounded-lg bg-white p-2.5 text-xs"><p className="font-semibold">Soal {item.number} · {kindName(item.kind)} · {item.points} poin</p><p className="mt-1 text-[#5c574d]">{item.prompt}</p><p className="mt-1 text-[10px] text-[#77736c]">Kunci: {questionAnswerSummary(item)} · Indikator: {item.indicator}</p></li>)}</ol>}
+          <section className="rounded-md border border-[#e2dbd8] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-sm font-semibold text-[#1a1917]"><History size={16} className="text-[#2a7d6e]" />Riwayat versi</div>{assessmentStatus === "APPROVED" && <button type="button" onClick={() => beginRevision()} className="rounded-md bg-[#2a7d6e] px-3 py-2 text-xs font-semibold text-white">Buat versi revisi</button>}</div>
+            {versions.length ? <div className="mt-3 space-y-2">{[...versions].reverse().map((version) => <div key={version.number} className="rounded-md bg-[#faf8f4] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold text-[#1a1917]">Versi {version.number} · Disetujui</p><p className="mt-1 text-[10px] text-[#77736c]">{new Date(version.savedAt).toLocaleString("id-ID")} · {version.items.length} butir</p></div><div className="flex gap-2"><button type="button" onClick={() => setViewingVersion(viewingVersion === version.number ? null : version.number)} className="rounded-md border border-[#e2dbd0] px-2.5 py-1.5 text-[10px] font-semibold text-[#5c574d]">{viewingVersion === version.number ? "Tutup" : "Lihat versi"}</button><button type="button" disabled={assessmentStatus === "APPROVED"} onClick={() => beginRevision(version.items)} className="rounded-md border border-[#c8d9d4] px-2.5 py-1.5 text-[10px] font-semibold text-[#246b5e] disabled:opacity-40">Jadikan draf revisi</button></div></div>
+              {viewedSnapshot?.number === version.number && <ol className="mt-3 space-y-2 border-t border-[#e2dbd0] pt-3">{viewedSnapshot.items.map((item) => <li key={item.id} className="rounded-md bg-white p-2.5 text-xs"><p className="font-semibold">Soal {item.number} · {kindName(item.kind)} · {item.points} poin</p><p className="mt-1 text-[#5c574d]">{item.prompt}</p><p className="mt-1 text-[10px] text-[#77736c]">Kunci: {questionAnswerSummary(item)} · Indikator: {item.indicator}</p></li>)}</ol>}
             </div>)}</div> : <p className="mt-2 text-xs text-[#77736c]">Versi disetujui akan muncul di sini.</p>}
           </section>
         </>}
 
-        {editorNotice && <div role="status" className="rounded-lg border border-[#d7e7e2] bg-[#f3f8f6] px-3 py-2.5 text-xs text-[#416b60]">{editorNotice}</div>}
+        {editorNotice && <div role="status" className="rounded-md border border-[#d7e7e2] bg-[#f3f8f6] px-3 py-2.5 text-xs text-[#416b60]">{editorNotice}</div>}
 
         <div className="flex flex-col-reverse justify-between gap-2 border-t border-[#ebe5db] pt-4 sm:flex-row">
-          <button type="button" onClick={() => setStep(4)} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862]"><ArrowLeft size={16} />Ringkasan penyusunan</button>
+          <button type="button" onClick={() => setStep(4)} className="inline-flex h-10 items-center gap-2 self-start rounded-sm border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862]"><ArrowLeft size={16} />Ringkasan penyusunan</button>
           {assessmentStatus === "APPROVED"
-            ? <button type="button" onClick={() => setStep(6)} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white"><Check size={16} />Pilih keluaran DOCX<ChevronRight size={16} /></button>
-            : <button type="button" disabled={!canApprove} onClick={approveVersion} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"><ShieldCheck size={16} />Setujui versi {versionNumber}</button>}
+            ? <button type="button" onClick={() => setStep(6)} className="inline-flex h-10 items-center gap-2 rounded-sm bg-[#2a7d6e] px-4 text-sm font-semibold text-white"><Check size={16} />Pilih keluaran DOCX<ChevronRight size={16} /></button>
+            : <button type="button" disabled={!canApprove} onClick={approveVersion} className="inline-flex h-10 items-center justify-center gap-2 rounded-sm bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"><ShieldCheck size={16} />Setujui versi {versionNumber}</button>}
         </div>
       </section>}
 
-      {step === 6 && <section className="space-y-5 rounded-2xl border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
+      {step === 6 && <section className="space-y-5 rounded-md border border-[#e2dbd0] bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <StepTitle number="06" title="Ekspor dokumen DOCX" detail="Pilih satu atau beberapa berkas dokumen. Seluruh dokumen disusun berdasarkan versi terakhir yang telah Anda setujui." />
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#e9f5ee] px-3 py-1.5 text-[11px] font-semibold text-[#35764d]"><CircleCheck size={13} />V{versionNumber} · {statusLabel}</span>
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-xs bg-[#e9f5ee] px-3 py-1.5 text-[11px] font-semibold text-[#35764d]"><CircleCheck size={13} />V{versionNumber} · {statusLabel}</span>
         </div>
 
-        {assessmentStatus !== "APPROVED" || !exportVersion ? <div role="alert" className="rounded-xl border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]">Versi ini belum disetujui. Kembali ke editor dan setujui semua butir sebelum ekspor.</div> : <>
+        {assessmentStatus !== "APPROVED" || !exportVersion ? <div role="alert" className="rounded-md border border-[#f0c9bf] bg-[#fff4f0] p-4 text-sm text-[#8c4436]">Versi ini belum disetujui. Kembali ke editor dan setujui semua butir sebelum ekspor.</div> : <>
           <div className="grid gap-3 sm:grid-cols-3">
-            {(Object.keys(EXPORT_LABELS) as ExportKind[]).map((kind) => <label key={kind} className={"flex cursor-pointer items-start gap-3 rounded-xl border p-4 " + (selectedExports[kind] ? "border-[#2a7d6e] bg-[#f3f8f6]" : "border-[#e2dbd0] bg-white")}>
+            {(Object.keys(EXPORT_LABELS) as ExportKind[]).map((kind) => <label key={kind} className={"flex cursor-pointer items-start gap-3 rounded-md border p-4 " + (selectedExports[kind] ? "border-[#2a7d6e] bg-[#f3f8f6]" : "border-[#e2dbd0] bg-white")}>
               <input type="checkbox" checked={selectedExports[kind]} onChange={(event) => { setSelectedExports((previous) => ({ ...previous, [kind]: event.target.checked })); setExportStatus("idle"); setExportMessage(""); }} className="mt-0.5 h-4 w-4 accent-[#2a7d6e]" />
               <span><span className="block text-sm font-semibold text-[#1a1917]">{EXPORT_LABELS[kind]}</span><span className="mt-1 block text-xs leading-5 text-[#6b6862]">{kind === "student" ? "Identitas, petunjuk, dan soal tanpa kunci jawaban." : kind === "answer_key" ? "Kunci semua tipe, skor, dan rubrik esai." : "Satu baris per nomor dengan kolom No, Materi, Indikator Soal, Bentuk Soal."}</span></span>
             </label>)}
           </div>
 
-          <div className="flex gap-3 rounded-xl border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Dokumen Word (.docx) disiapkan langsung dari versi yang telah Anda setujui dengan format rapi (kertas Letter, margin 1 inci, huruf Times New Roman) yang mudah disesuaikan kembali dengan kop atau tata letak sekolah Anda.</p></div>
+          <div className="flex gap-3 rounded-md border border-[#f1dba9] bg-[#fef8e8] p-4 text-xs leading-5 text-[#674b16]"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p>Dokumen Word (.docx) disiapkan langsung dari versi yang telah Anda setujui dengan format rapi (kertas Letter, margin 1 inci, huruf Times New Roman) yang mudah disesuaikan kembali dengan kop atau tata letak sekolah Anda.</p></div>
 
-          {exportMessage && <div role={exportStatus === "failed" ? "alert" : "status"} className={"rounded-xl border p-4 text-xs leading-5 " + (exportStatus === "failed" ? "border-[#f0c9bf] bg-[#fff4f0] text-[#8c4436]" : exportStatus === "success" ? "border-[#b9d2ca] bg-[#f3f8f6] text-[#246b5e]" : "border-[#e2dbd0] bg-[#faf8f4] text-[#6b6862]")}>{exportMessage}</div>}
+          {exportMessage && <div role={exportStatus === "failed" ? "alert" : "status"} className={"rounded-md border p-4 text-xs leading-5 " + (exportStatus === "failed" ? "border-[#f0c9bf] bg-[#fff4f0] text-[#8c4436]" : exportStatus === "success" ? "border-[#b9d2ca] bg-[#f3f8f6] text-[#246b5e]" : "border-[#e2dbd0] bg-[#faf8f4] text-[#6b6862]")}>{exportMessage}</div>}
 
-          {exportArtifacts.length > 0 && assessmentStatus === "APPROVED" && <div className="space-y-2 rounded-xl border border-[#d7e7e2] bg-[#f3f8f6] p-4">
+          {exportArtifacts.length > 0 && assessmentStatus === "APPROVED" && <div className="space-y-2 rounded-md border border-[#d7e7e2] bg-[#f3f8f6] p-4">
             <h3 className="text-sm font-semibold text-[#246b5e]">Hasil unduhan · versi {versionNumber}</h3>
-            {exportArtifacts.map((artifact) => <div key={artifact.kind} className="flex flex-col justify-between gap-2 rounded-lg bg-white p-3 sm:flex-row sm:items-center"><div><p className="text-xs font-semibold text-[#1a1917]">{artifact.label}</p><p className="mt-1 text-[10px] text-[#77736c]">{artifact.fileName}</p></div><a href={artifact.url} download={artifact.fileName} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[#c8d9d4] px-3 text-xs font-semibold text-[#246b5e]"><Download size={14} />Unduh DOCX</a></div>)}
+            {exportArtifacts.map((artifact) => <div key={artifact.kind} className="flex flex-col justify-between gap-2 rounded-md bg-white p-3 sm:flex-row sm:items-center"><div><p className="text-xs font-semibold text-[#1a1917]">{artifact.label}</p><p className="mt-1 text-[10px] text-[#77736c]">{artifact.fileName}</p></div><a href={artifact.url} download={artifact.fileName} className="inline-flex h-9 items-center justify-center gap-2 rounded-sm border border-[#c8d9d4] px-3 text-xs font-semibold text-[#246b5e]"><Download size={14} />Unduh DOCX</a></div>)}
           </div>}
         </>}
 
         <div className="flex flex-col-reverse justify-between gap-2 border-t border-[#ebe5db] pt-4 sm:flex-row">
-          <button type="button" onClick={() => setStep(5)} className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862]"><ArrowLeft size={16} />Kembali ke editor</button>
-          <button type="button" disabled={assessmentStatus !== "APPROVED" || exportStatus === "generating" || !Object.values(selectedExports).some(Boolean)} onClick={generateExports} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"><FileText size={16} />{exportStatus === "generating" ? "Membuat DOCX…" : exportArtifacts.length ? "Buat ulang DOCX" : "Buat DOCX"}<ChevronRight size={16} /></button>
+          <button type="button" onClick={() => setStep(5)} className="inline-flex h-10 items-center gap-2 self-start rounded-sm border border-[#e2dbd0] px-4 text-sm font-semibold text-[#6b6862]"><ArrowLeft size={16} />Kembali ke editor</button>
+          <button type="button" disabled={assessmentStatus !== "APPROVED" || exportStatus === "generating" || !Object.values(selectedExports).some(Boolean)} onClick={generateExports} className="inline-flex h-10 items-center justify-center gap-2 rounded-sm bg-[#2a7d6e] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"><FileText size={16} />{exportStatus === "generating" ? "Membuat DOCX…" : exportArtifacts.length ? "Buat ulang DOCX" : "Buat DOCX"}<ChevronRight size={16} /></button>
         </div>
       </section>}
     </div>
@@ -785,18 +784,19 @@ export default function AssessmentGenerationReview({ step, setStep, onBackToBlue
 }
 
 function StepTitle({ number, title, detail }: { number: string; title: string; detail: string }) {
-  return <div className="flex items-start gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e6f3f0] text-xs font-bold text-[#2a7d6e]">{number}</span><div><h2 className="text-xl font-semibold text-[#1a1917]">{title}</h2><p className="mt-1 text-xs leading-5 text-[#6b6862]">{detail}</p></div></div>;
+  const cleanNum = Number(number);
+  return <div><h2 className="font-sans text-[17px] font-semibold text-[#1a1917]">{Number.isFinite(cleanNum) ? `${cleanNum}. ` : ""}{title}</h2><p className="mt-0.5 text-[13px] leading-relaxed text-[#6b6862]">{detail}</p></div>;
 }
 function AiConsent({ checked, disabled, sourceMode, sourceCount, compact = false, onChange }: { checked: boolean; disabled?: boolean; sourceMode: AssessmentGenerationInput["sourceMode"]; sourceCount: number; compact?: boolean; onChange: (value: boolean) => void }) {
   const what = sourceMode === "manual"
     ? "identitas asesmen serta bab/materi dan indikator kisi-kisi yang Anda isi"
     : "potongan materi dari " + sourceCount + " Modul/LKPD terpilih, identitas asesmen, serta kisi-kisi";
-  return <label className={"flex items-start gap-3 rounded-xl border p-4 " + (checked ? "border-[#b9d2ca] bg-[#f3f8f6]" : "border-[#e2dbd0] bg-[#faf8f4]")}>
+  return <label className={"flex items-start gap-3 rounded-md border p-4 " + (checked ? "border-[#b9d2ca] bg-[#f3f8f6]" : "border-[#e2dbd0] bg-[#faf8f4]")}>
     <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2a7d6e]" />
     <span><span className="flex items-center gap-1.5 text-sm font-semibold text-[#1a1917]"><ShieldCheck size={15} className="text-[#2a7d6e]" />{compact ? "Konfirmasi pemrosesan draf untuk buat ulang butir" : "Persetujuan pemrosesan draf asesmen"}</span>
       <span className="mt-1 block text-xs leading-5 text-[#6b6862]">Saya menyetujui {what} diproses oleh Modulin semata-mata untuk membantu menyusun draf asesmen ini. Data dan materi yang saya masukkan dijaga kerahasiaannya dan tidak digunakan untuk kepentingan lain di luar penyusunan dokumen ini. Seluruh hasil bersifat draf awal yang akan saya tinjau dan sesuaikan terlebih dahulu sebelum digunakan.</span></span>
   </label>;
 }
 function Summary({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-lg border border-[#e2dbd0] bg-[#faf8f4] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#77736c]">{label}</p><p className="mt-1 text-xs font-bold text-[#1a1917]">{value}</p></div>;
+  return <div className="rounded-md border border-[#e2dbd0] bg-[#faf8f4] px-3.5 py-3"><p className="text-[12px] text-[#6b6862]">{label}</p><p className="mt-1 text-[13.5px] font-semibold text-[#1a1917]">{value}</p></div>;
 }

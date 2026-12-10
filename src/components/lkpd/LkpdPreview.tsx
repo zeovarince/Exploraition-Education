@@ -362,7 +362,7 @@ export default function LkpdPreview({ data }: LkpdPreviewProps) {
             <div className="mt-2 space-y-1.5">
               {pojok.contoh.map((contoh, index) => (
                 <p key={index} className="text-[13px] leading-relaxed">
-                  <span className="font-bold">📌 Contoh:</span>{" "}
+                  <span className="font-bold">Contoh:</span>{" "}
                   <span>{contoh.teks}</span>
                   {contoh.keterangan && (
                     <span className="italic text-[#2a2926]">

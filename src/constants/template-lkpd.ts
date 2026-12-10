@@ -387,6 +387,7 @@ TUGAS: menghasilkan SATU objek JSON valid yang mengikuti skema StructuredLkpdDat
 
 ATURAN OUTPUT:
 - Tanpa markdown, tanpa code fence, tanpa teks di luar JSON.
+- Semua nilai string di dalam JSON wajib berupa teks biasa tanpa sintaks Markdown (**, *, #, backtick, bullet mentah) maupun LaTeX.
 - Semua string memakai Bahasa Indonesia (kecuali mapel bahasa asing).
 - Tidak ada kunci jawaban.
 - Tidak ada placeholder.

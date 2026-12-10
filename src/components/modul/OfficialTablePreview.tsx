@@ -1,121 +1,49 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import type { StructuredModulAjarData } from "@/types/modul";
-import { Download, Printer, Edit3, Check, Sparkles, BookOpen, Upload, Image as ImageIcon, Trash2 } from "lucide-react";
+import type { ChangeEvent, RefObject } from "react";
+import type {
+  KegiatanIntiTahap,
+  RubrikPenilaian,
+  StructuredModulAjarData,
+} from "@/types/modul";
+import { ImagePlus, Plus, Trash2, X } from "lucide-react";
+import {
+  InlineAutoText,
+  InlineBulletList,
+  InlineFieldRow,
+} from "@/components/modul/InlineDocumentFields";
+
+export const DOCUMENT_OUTLINE_SECTIONS = [
+  { id: "bagian-1", number: "1", label: "Informasi Umum" },
+  { id: "bagian-2", number: "2", label: "Tujuan Pembelajaran" },
+  { id: "bagian-3", number: "3", label: "Profil Pelajar Pancasila" },
+  { id: "bagian-4", number: "4", label: "Materi, Alat & Bahan" },
+  { id: "bagian-5", number: "5", label: "Model Pembelajaran" },
+  { id: "bagian-6", number: "6", label: "Kegiatan Pembelajaran" },
+  { id: "bagian-7", number: "7", label: "Asesmen & Rubrik" },
+  { id: "bagian-8", number: "8", label: "Refleksi Guru & Siswa" },
+  { id: "bagian-9", number: "9", label: "Daftar Pustaka" },
+  { id: "bagian-10", number: "10", label: "Pengayaan & Remedial" },
+  { id: "bagian-pengesahan", number: "", label: "Lembar Pengesahan" },
+] as const;
 
 interface OfficialTablePreviewProps {
   data: StructuredModulAjarData;
-  onUpdateData?: (updated: StructuredModulAjarData) => void;
-  onDownloadDocx?: () => void;
-  isExporting?: boolean;
+  schoolLogo?: string;
+  logoInputRef?: RefObject<HTMLInputElement | null>;
+  onUploadLogo?: (event: ChangeEvent<HTMLInputElement>) => void;
+  onRemoveLogo?: () => void;
+  onChangeData: (updated: StructuredModulAjarData) => void;
 }
 
 export default function OfficialTablePreview({
   data,
-  onUpdateData,
-  onDownloadDocx,
-  isExporting = false,
+  schoolLogo = "",
+  logoInputRef,
+  onUploadLogo,
+  onRemoveLogo,
+  onChangeData,
 }: OfficialTablePreviewProps) {
-  const [isEditingSign, setIsEditingSign] = useState(false);
-
-  // Form local state for quick editing pengesahan & identitas
-  const [kotaTanggal, setKotaTanggal] = useState(
-    data.lembarPengesahan?.kotaTanggal || "Jakarta, 15 Juli 2026"
-  );
-  const [namaKepsek, setNamaKepsek] = useState(
-    data.lembarPengesahan?.kepalaSekolah?.nama || "Kepala Sekolah, M.Pd"
-  );
-  const [nipKepsek, setNipKepsek] = useState(
-    data.lembarPengesahan?.kepalaSekolah?.nip || "19750101 200001 1 001"
-  );
-  const [namaGuru, setNamaGuru] = useState(
-    data.lembarPengesahan?.guruPengajar?.nama || data.informasiUmum.namaPenyusun || "Guru Pengajar"
-  );
-  const [nipGuru, setNipGuru] = useState(
-    data.lembarPengesahan?.guruPengajar?.nip || "-"
-  );
-  const [schoolLogo, setSchoolLogo] = useState<string>(data.schoolLogo || "");
-
-  useEffect(() => {
-    if (data.schoolLogo) {
-      setSchoolLogo(data.schoolLogo);
-    } else {
-      try {
-        const saved = sessionStorage.getItem("modulin_school_logo");
-        if (saved) setSchoolLogo(saved);
-      } catch (e) {}
-    }
-  }, [data.schoolLogo]);
-
-  const handleUploadLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      alert("Ukuran file logo terlalu besar. Maksimal 5 MB.");
-      e.target.value = "";
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const base64 = event.target?.result as string;
-      if (base64) {
-        setSchoolLogo(base64);
-        try {
-          sessionStorage.setItem("modulin_school_logo", base64);
-        } catch (err) {}
-        if (onUpdateData) {
-          onUpdateData({ ...data, schoolLogo: base64 });
-        }
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleRemoveLogo = () => {
-    setSchoolLogo("");
-    try {
-      sessionStorage.removeItem("modulin_school_logo");
-    } catch (e) {}
-    if (onUpdateData) {
-      onUpdateData({ ...data, schoolLogo: "" });
-    }
-  };
-
-  useEffect(() => {
-    if (data.lembarPengesahan) {
-      if (data.lembarPengesahan.kotaTanggal) setKotaTanggal(data.lembarPengesahan.kotaTanggal);
-      if (data.lembarPengesahan.kepalaSekolah?.nama) setNamaKepsek(data.lembarPengesahan.kepalaSekolah.nama);
-      if (data.lembarPengesahan.kepalaSekolah?.nip) setNipKepsek(data.lembarPengesahan.kepalaSekolah.nip);
-      if (data.lembarPengesahan.guruPengajar?.nama) setNamaGuru(data.lembarPengesahan.guruPengajar.nama);
-      if (data.lembarPengesahan.guruPengajar?.nip) setNipGuru(data.lembarPengesahan.guruPengajar.nip);
-    }
-  }, [data]);
-
-  const handleSaveSign = () => {
-    const updated: StructuredModulAjarData = {
-      ...data,
-      lembarPengesahan: {
-        kotaTanggal,
-        kepalaSekolah: {
-          ...data.lembarPengesahan?.kepalaSekolah,
-          nama: namaKepsek,
-          nip: nipKepsek,
-        },
-        guruPengajar: {
-          ...data.lembarPengesahan?.guruPengajar,
-          nama: namaGuru,
-          nip: nipGuru,
-        },
-      },
-    };
-
-    if (onUpdateData) {
-      onUpdateData(updated);
-    }
-    setIsEditingSign(false);
-  };
-
   const {
     informasiUmum,
     tujuanPembelajaran,
@@ -130,482 +58,1019 @@ export default function OfficialTablePreview({
     lembarPengesahan,
   } = data;
 
+  const updateInfo = (
+    field: keyof StructuredModulAjarData["informasiUmum"],
+    value: string
+  ) => {
+    onChangeData({
+      ...data,
+      informasiUmum: {
+        ...informasiUmum,
+        [field]: value,
+      },
+    });
+  };
+
+  const updateTujuan = <
+    K extends keyof StructuredModulAjarData["tujuanPembelajaran"]
+  >(
+    field: K,
+    value: StructuredModulAjarData["tujuanPembelajaran"][K]
+  ) => {
+    onChangeData({
+      ...data,
+      tujuanPembelajaran: {
+        ...tujuanPembelajaran,
+        [field]: value,
+      },
+    });
+  };
+
+  const updateMateri = <
+    K extends keyof StructuredModulAjarData["materiAlatBahan"]
+  >(
+    field: K,
+    value: StructuredModulAjarData["materiAlatBahan"][K]
+  ) => {
+    onChangeData({
+      ...data,
+      materiAlatBahan: {
+        ...materiAlatBahan,
+        [field]: value,
+      },
+    });
+  };
+
+  const updateModel = <
+    K extends keyof StructuredModulAjarData["modelPembelajaran"]
+  >(
+    field: K,
+    value: StructuredModulAjarData["modelPembelajaran"][K]
+  ) => {
+    onChangeData({
+      ...data,
+      modelPembelajaran: {
+        ...modelPembelajaran,
+        [field]: value,
+      },
+    });
+  };
+
+  const updateKegiatan = <
+    K extends keyof StructuredModulAjarData["kegiatanPembelajaran"]
+  >(
+    field: K,
+    value: StructuredModulAjarData["kegiatanPembelajaran"][K]
+  ) => {
+    onChangeData({
+      ...data,
+      kegiatanPembelajaran: {
+        ...kegiatanPembelajaran,
+        [field]: value,
+      },
+    });
+  };
+
+  const updateIntiStep = (
+    index: number,
+    field: keyof KegiatanIntiTahap,
+    value: string
+  ) => {
+    const next = [...(kegiatanPembelajaran.inti || [])];
+    next[index] = { ...next[index], [field]: value };
+    updateKegiatan("inti", next);
+  };
+
+  const addIntiStep = () => {
+    const nextNum = (kegiatanPembelajaran.inti || []).length + 1;
+    updateKegiatan("inti", [
+      ...(kegiatanPembelajaran.inti || []),
+      {
+        tahapSintaks: `Tahap ${nextNum}`,
+        aktivitasGuru: "",
+        aktivitasSiswa: "",
+      },
+    ]);
+  };
+
+  const removeIntiStep = (index: number) => {
+    updateKegiatan(
+      "inti",
+      (kegiatanPembelajaran.inti || []).filter((_, i) => i !== index)
+    );
+  };
+
+  const updateAsesmen = <K extends keyof StructuredModulAjarData["asesmen"]>(
+    field: K,
+    value: StructuredModulAjarData["asesmen"][K]
+  ) => {
+    onChangeData({
+      ...data,
+      asesmen: {
+        ...asesmen,
+        [field]: value,
+      },
+    });
+  };
+
+  const updateRubrikRow = (
+    index: number,
+    field: keyof RubrikPenilaian,
+    value: string | number
+  ) => {
+    const next = [...(asesmen.rubrik || [])];
+    next[index] = { ...next[index], [field]: value };
+    updateAsesmen("rubrik", next);
+  };
+
+  const addRubrikRow = () => {
+    updateAsesmen("rubrik", [
+      ...(asesmen.rubrik || []),
+      { aspek: "", skorMaks: 25, kriteria: "" },
+    ]);
+  };
+
+  const removeRubrikRow = (index: number) => {
+    updateAsesmen(
+      "rubrik",
+      (asesmen.rubrik || []).filter((_, i) => i !== index)
+    );
+  };
+
+  const updateRefleksi = (
+    field: keyof StructuredModulAjarData["refleksi"],
+    value: string[]
+  ) => {
+    onChangeData({
+      ...data,
+      refleksi: {
+        ...refleksi,
+        [field]: value,
+      },
+    });
+  };
+
+  const updatePengayaan = (
+    field: keyof StructuredModulAjarData["pengayaanRemedial"],
+    value: string
+  ) => {
+    onChangeData({
+      ...data,
+      pengayaanRemedial: {
+        ...pengayaanRemedial,
+        [field]: value,
+      },
+    });
+  };
+
+  const safePengesahan = {
+    kotaTanggal:
+      lembarPengesahan?.kotaTanggal ?? "..................., ................ 2026",
+    kepalaSekolah: {
+      nama: lembarPengesahan?.kepalaSekolah?.nama ?? "Kepala Sekolah",
+      nip: lembarPengesahan?.kepalaSekolah?.nip ?? "-",
+      jabatan: lembarPengesahan?.kepalaSekolah?.jabatan ?? "Kepala Sekolah",
+    },
+    guruPengajar: {
+      nama:
+        lembarPengesahan?.guruPengajar?.nama ??
+        informasiUmum.namaPenyusun ??
+        "Guru Pengajar",
+      nip: lembarPengesahan?.guruPengajar?.nip ?? "-",
+      jabatan:
+        lembarPengesahan?.guruPengajar?.jabatan ?? "Guru Mata Pelajaran",
+    },
+  };
+
+  const updatePengesahan = (
+    updater: (
+      prev: typeof safePengesahan
+    ) => StructuredModulAjarData["lembarPengesahan"]
+  ) => {
+    onChangeData({
+      ...data,
+      lembarPengesahan: updater(safePengesahan),
+    });
+  };
+
+  const totalRubrikScore = (asesmen.rubrik || []).reduce(
+    (sum, item) => sum + (Number.isFinite(Number(item.skorMaks)) ? Number(item.skorMaks) : 0),
+    0
+  );
+
+  const headingTitle = `MODUL AJAR ${
+    informasiUmum.mataPelajaran ? `${informasiUmum.mataPelajaran.toUpperCase()} ` : ""
+  }${
+    informasiUmum.jenjangSekolah ? `${informasiUmum.jenjangSekolah.toUpperCase()} ` : ""
+  }${informasiUmum.kelas ? `KELAS ${informasiUmum.kelas.toUpperCase()}` : ""}`.trim();
+
   return (
-    <div className="w-full flex flex-col items-center">
-      {/* Action Bar Above Preview (Hidden during print) */}
-      <div className="w-full max-w-4xl mb-4 flex flex-wrap items-center justify-between gap-3 bg-surface-dark-elevated p-3 rounded-lg border border-surface-dark-soft print:hidden">
-        <div className="flex items-center gap-2 text-on-dark-soft text-[13px]">
-          <Sparkles size={16} className="text-primary" />
-          <span>Format Dokumen Resmi (BSKAP)</span>
+    <article
+      aria-label="Lembar Modul Ajar Kurikulum Merdeka"
+      className="w-full max-w-[816px] bg-white text-[#1a1917] px-6 py-8 sm:px-14 sm:py-12 rounded-[4px] border border-[#ddd6c9] shadow-[0_1px_3px_rgba(26,25,23,0.06)] print:shadow-none print:border-none print:rounded-none print:p-0 print:m-0 print:max-w-full"
+      style={{ fontFamily: '"Times New Roman", Times, Georgia, serif' }}
+    >
+      {/* Kop Dokumen Resmi — selaras 1:1 dengan header DOCX (tanpa kotak stroke, 1 garis bawah teal) */}
+      <div className="flex items-center justify-between gap-4 border-b-2 border-[#2a7d6e] pb-3 mb-7">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          {schoolLogo ? (
+            <div className="group/logo relative h-11 w-11 shrink-0 flex items-center justify-center">
+              <img
+                src={schoolLogo}
+                alt="Logo instansi"
+                className="max-h-11 max-w-11 object-contain"
+              />
+              {onRemoveLogo && (
+                <button
+                  type="button"
+                  onClick={onRemoveLogo}
+                  aria-label="Hapus logo instansi"
+                  title="Hapus logo instansi"
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#1a1917] text-white opacity-0 hover:bg-[#b44332] focus-visible:opacity-100 group-hover/logo:opacity-100 print:hidden cursor-pointer"
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          ) : onUploadLogo ? (
+            <button
+              type="button"
+              onClick={() => logoInputRef?.current?.click()}
+              aria-label="Tambah logo instansi"
+              title="Tambah logo instansi"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-dashed border-[#cbc3b4] text-[#8d877c] hover:border-[#2a7d6e] hover:text-[#2a7d6e] hover:bg-[#f5f0e6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e] transition-colors duration-100 print:hidden cursor-pointer"
+            >
+              <ImagePlus size={16} />
+            </button>
+          ) : null}
+
+          <div className="min-w-0 flex-1 leading-tight">
+            <InlineAutoText
+              value={informasiUmum.namaInstitusi || ""}
+              onChange={(val) => updateInfo("namaInstitusi", val)}
+              ariaLabel="Nama institusi pada kop dokumen"
+              placeholder="Nama Sekolah / Institusi"
+              singleLine
+              className="font-bold text-[13.5px] text-[#1a1917]"
+            />
+            <p className="text-[11.5px] italic text-[#6b6862] mt-0.5">
+              Modul Ajar Kurikulum Merdeka
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Tombol Upload / Ganti Logo Sekolah */}
-          <label className="text-[12px] flex items-center gap-1.5 px-3 py-1.5 rounded bg-surface-dark-soft hover:bg-surface-dark text-on-dark transition-colors border border-surface-dark-soft cursor-pointer font-sans">
-            <ImageIcon size={14} className="text-primary" />
-            <span>{schoolLogo ? "Ganti Logo Sekolah" : "Upload Logo Sekolah"}</span>
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/jpg,image/webp"
-              onChange={handleUploadLogo}
-              className="hidden"
-            />
-          </label>
-          {schoolLogo && (
-            <button
-              type="button"
-              onClick={handleRemoveLogo}
-              title="Hapus logo sekolah dari sesi"
-              className="text-[12px] flex items-center gap-1 px-2 py-1.5 rounded bg-surface-dark-soft hover:bg-red-950/40 text-red-400 transition-colors border border-surface-dark-soft cursor-pointer font-sans"
-            >
-              <Trash2 size={13} />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsEditingSign(!isEditingSign)}
-            className="text-[12px] flex items-center gap-1.5 px-3 py-1.5 rounded bg-surface-dark-soft hover:bg-surface-dark text-on-dark transition-colors border border-surface-dark-soft cursor-pointer font-sans"
-          >
-            <Edit3 size={14} />
-            <span>{isEditingSign ? "Tutup" : "Ubah Pengesahan"}</span>
-          </button>
-
-          {onDownloadDocx && (
-            <button
-              type="button"
-              onClick={onDownloadDocx}
-              disabled={isExporting}
-              className="text-[12px] flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-primary hover:bg-primary-active text-on-primary font-medium transition-colors disabled:opacity-50 cursor-pointer font-sans"
-            >
-              <Download size={14} />
-              <span>{isExporting ? "Menyiapkan..." : "Unduh Word (.docx)"}</span>
-            </button>
-          )}
+        <div className="shrink-0">
+          <img
+            src="/header-kurikulum-merdeka.png"
+            alt="Kurikulum Merdeka"
+            className="h-10 sm:h-11 w-auto object-contain"
+          />
         </div>
       </div>
 
-      {/* Signature & Info Edit Drawer (Hidden during print) */}
-      {isEditingSign && (
-        <div className="w-full max-w-4xl mb-6 bg-surface-card border border-hairline p-5 rounded-xl shadow-sm print:hidden animate-fade-in text-ink">
-          <h3 className="text-[15px] font-semibold mb-3 flex items-center gap-2 text-primary">
-            <Edit3 size={16} />
-            Ubah Lembar Pengesahan
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[13px]">
-            <div>
-              <label className="block font-medium mb-1 text-body-strong">Kota & Tanggal Pengesahan</label>
-              <input
-                type="text"
-                value={kotaTanggal}
-                onChange={(e) => setKotaTanggal(e.target.value)}
-                placeholder="Contoh: Jepara, 15 Juli 2026"
-                className="w-full bg-canvas border border-hairline rounded px-3 py-1.5 text-[13px] text-ink"
-              />
-            </div>
-            <div>
-              <label className="block font-medium mb-1 text-body-strong">Nama Kepala Sekolah</label>
-              <input
-                type="text"
-                value={namaKepsek}
-                onChange={(e) => setNamaKepsek(e.target.value)}
-                className="w-full bg-canvas border border-hairline rounded px-3 py-1.5 text-[13px] text-ink"
-              />
-            </div>
-            <div>
-              <label className="block font-medium mb-1 text-body-strong">NIP Kepala Sekolah</label>
-              <input
-                type="text"
-                value={nipKepsek}
-                onChange={(e) => setNipKepsek(e.target.value)}
-                className="w-full bg-canvas border border-hairline rounded px-3 py-1.5 text-[13px] text-ink"
-              />
-            </div>
-            <div>
-              <label className="block font-medium mb-1 text-body-strong">Nama Guru Pengajar</label>
-              <input
-                type="text"
-                value={namaGuru}
-                onChange={(e) => setNamaGuru(e.target.value)}
-                className="w-full bg-canvas border border-hairline rounded px-3 py-1.5 text-[13px] text-ink"
-              />
-            </div>
-            <div>
-              <label className="block font-medium mb-1 text-body-strong">NIP Guru Pengajar</label>
-              <input
-                type="text"
-                value={nipGuru}
-                onChange={(e) => setNipGuru(e.target.value)}
-                placeholder="NIP atau -"
-                className="w-full bg-canvas border border-hairline rounded px-3 py-1.5 text-[13px] text-ink"
-              />
-            </div>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              onClick={() => setIsEditingSign(false)}
-              className="px-3 py-1.5 text-[13px] rounded border border-hairline hover:bg-canvas text-body"
-            >
-              Batal
-            </button>
-            <button
-              onClick={handleSaveSign}
-              className="px-4 py-1.5 text-[13px] rounded bg-primary hover:bg-primary-active text-on-primary font-medium flex items-center gap-1.5 cursor-pointer font-sans"
-            >
-              <Check size={14} />
-              Simpan Perubahan
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Judul Dokumen */}
+      <div className="text-center mb-6">
+        <h2
+          className="text-[19px] sm:text-[21px] font-bold uppercase tracking-normal text-[#1a1917] leading-snug"
+          style={{ fontFamily: '"Times New Roman", Times, Georgia, serif' }}
+        >
+          {headingTitle}
+        </h2>
+        <p className="text-[16px] sm:text-[17px] font-bold text-[#2a7d6e] uppercase tracking-wide mt-0.5">
+          KURIKULUM MERDEKA
+        </p>
+      </div>
 
-      {/* A4 Paper Document Container (Visual replica of Word Document) */}
-      <div 
-        className="w-full max-w-4xl bg-white text-black p-8 sm:p-12 rounded-lg shadow-xl border border-gray-300 print:shadow-none print:border-none print:p-0 print:m-0 print:max-w-full font-serif"
-        style={{ fontFamily: '"Times New Roman", Times, serif' }}
+      {/* Tabel 10 Komponen Resmi BSKAP */}
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse border border-[#b9b2a6] text-[13.5px] leading-[1.6] text-[#1a1917]">
+          <thead>
+            <tr className="bg-[#2a7d6e] text-white">
+              <th className="border border-[#2a7d6e] px-3 py-2.5 text-left w-[29%] font-bold text-[13.5px]">
+                No. &amp; Komponen
+              </th>
+              <th className="border border-[#2a7d6e] px-3 py-2.5 text-left w-[71%] font-bold text-[13.5px]">
+                Deskripsi / Keterangan
+              </th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {/* 1. Informasi Umum */}
+            <tr id="bagian-1" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                1. Informasi Umum Perangkat Ajar
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-1">
+                <InlineFieldRow
+                  label="Nama Penyusun"
+                  value={informasiUmum.namaPenyusun || ""}
+                  onChange={(val) => updateInfo("namaPenyusun", val)}
+                />
+                <InlineFieldRow
+                  label="Nama Institusi"
+                  value={informasiUmum.namaInstitusi || ""}
+                  onChange={(val) => updateInfo("namaInstitusi", val)}
+                />
+                <InlineFieldRow
+                  label="Mata Pelajaran"
+                  value={informasiUmum.mataPelajaran || ""}
+                  onChange={(val) => updateInfo("mataPelajaran", val)}
+                />
+                <InlineFieldRow
+                  label="Tahun Penyusunan"
+                  value={informasiUmum.tahunPenyusunan || ""}
+                  onChange={(val) => updateInfo("tahunPenyusunan", val)}
+                />
+                <InlineFieldRow
+                  label="Semester"
+                  value={informasiUmum.semester || ""}
+                  onChange={(val) => updateInfo("semester", val)}
+                  placeholder="Ganjil / Genap"
+                />
+                <InlineFieldRow
+                  label="Jenjang Sekolah"
+                  value={informasiUmum.jenjangSekolah || ""}
+                  onChange={(val) => updateInfo("jenjangSekolah", val)}
+                />
+                <div className="grid grid-cols-[132px_10px_1fr] items-baseline gap-y-0.5 leading-relaxed">
+                  <span className="font-semibold text-[#1a1917]">Fase / Kelas</span>
+                  <span>:</span>
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span>Fase</span>
+                    <div className="w-16">
+                      <InlineAutoText
+                        value={informasiUmum.fase || ""}
+                        onChange={(val) => updateInfo("fase", val)}
+                        ariaLabel="Fase"
+                        placeholder="D"
+                        singleLine
+                      />
+                    </div>
+                    <span>/ Kelas</span>
+                    <div className="w-20">
+                      <InlineAutoText
+                        value={informasiUmum.kelas || ""}
+                        onChange={(val) => updateInfo("kelas", val)}
+                        ariaLabel="Kelas"
+                        placeholder="7"
+                        singleLine
+                      />
+                    </div>
+                  </div>
+                </div>
+                <InlineFieldRow
+                  label="Alokasi Waktu"
+                  value={informasiUmum.alokasiWaktu || ""}
+                  onChange={(val) => updateInfo("alokasiWaktu", val)}
+                />
+              </td>
+            </tr>
+
+            {/* 2. Tujuan Pembelajaran */}
+            <tr id="bagian-2" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                2. Tujuan Pembelajaran
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-3">
+                <div>
+                  <p className="font-bold text-[#1a1917]">
+                    Fase Capaian Pembelajaran (CP):
+                  </p>
+                  <InlineAutoText
+                    value={tujuanPembelajaran.faseCP || ""}
+                    onChange={(val) => updateTujuan("faseCP", val)}
+                    ariaLabel="Fase Capaian Pembelajaran"
+                    placeholder="Tuliskan teks Capaian Pembelajaran..."
+                    className="italic text-[#2a2926] mt-0.5"
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1a1917] mb-0.5">
+                    Elemen / Domain CP:
+                  </p>
+                  <InlineBulletList
+                    items={tujuanPembelajaran.elemenCP || []}
+                    onChange={(next) => updateTujuan("elemenCP", next)}
+                    ariaLabelPrefix="Elemen CP"
+                    addLabel="Tambah elemen"
+                    placeholder="Tulis elemen CP..."
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1a1917] mb-0.5">
+                    Tujuan Pembelajaran:
+                  </p>
+                  <InlineBulletList
+                    items={tujuanPembelajaran.tujuan || []}
+                    onChange={(next) => updateTujuan("tujuan", next)}
+                    ariaLabelPrefix="Tujuan pembelajaran"
+                    addLabel="Tambah tujuan"
+                    placeholder="Tulis tujuan pembelajaran..."
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1a1917] mb-0.5">
+                    Pertanyaan Pemantik:
+                  </p>
+                  <InlineBulletList
+                    items={tujuanPembelajaran.pertanyaanPemantik || []}
+                    onChange={(next) => updateTujuan("pertanyaanPemantik", next)}
+                    ariaLabelPrefix="Pertanyaan pemantik"
+                    addLabel="Tambah pertanyaan"
+                    placeholder="Tulis pertanyaan pemantik..."
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1a1917]">Lingkungan Belajar:</p>
+                  <InlineAutoText
+                    value={tujuanPembelajaran.lingkunganBelajar || ""}
+                    onChange={(val) => updateTujuan("lingkunganBelajar", val)}
+                    ariaLabel="Lingkungan belajar"
+                    placeholder="Ruang kelas, laboratorium, atau luar kelas..."
+                    className="mt-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+
+            {/* 3. Profil Pelajar Pancasila */}
+            <tr id="bagian-3" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                3. Profil Pelajar Pancasila
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3">
+                <p className="font-bold text-[#1a1917] mb-1">
+                  Dimensi Terpilih:
+                </p>
+                <InlineBulletList
+                  items={profilPelajarPancasila || []}
+                  onChange={(next) =>
+                    onChangeData({ ...data, profilPelajarPancasila: next })
+                  }
+                  ariaLabelPrefix="Dimensi Profil Pelajar Pancasila"
+                  addLabel="Tambah dimensi"
+                  placeholder="Contoh: Bernalar Kritis — menganalisis langkah penyelesaian..."
+                />
+              </td>
+            </tr>
+
+            {/* 4. Materi, Alat, dan Bahan */}
+            <tr id="bagian-4" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                4. Materi Ajar, Alat, dan Bahan
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-3">
+                <div>
+                  <p className="font-bold text-[#1a1917]">Materi Pokok:</p>
+                  <InlineAutoText
+                    value={materiAlatBahan.materiUtama || ""}
+                    onChange={(val) => updateMateri("materiUtama", val)}
+                    ariaLabel="Materi pokok"
+                    placeholder="Tulis ringkasan materi utama..."
+                    className="mt-0.5"
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1a1917] mb-0.5">
+                    Sumber Belajar:
+                  </p>
+                  <InlineBulletList
+                    items={materiAlatBahan.sumberBelajar || []}
+                    onChange={(next) => updateMateri("sumberBelajar", next)}
+                    ariaLabelPrefix="Sumber belajar"
+                    addLabel="Tambah sumber"
+                    placeholder="Tulis buku atau bahan bacaan..."
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1a1917] mb-0.5">
+                    Sarana dan Prasarana:
+                  </p>
+                  <InlineBulletList
+                    items={materiAlatBahan.fasilitas || []}
+                    onChange={(next) => updateMateri("fasilitas", next)}
+                    ariaLabelPrefix="Sarana dan prasarana"
+                    addLabel="Tambah fasilitas"
+                    placeholder="Tulis alat atau bahan belajar..."
+                  />
+                </div>
+              </td>
+            </tr>
+
+            {/* 5. Model Pembelajaran */}
+            <tr id="bagian-5" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                5. Model Pembelajaran
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-2">
+                <InlineFieldRow
+                  label="Model"
+                  value={modelPembelajaran.namaModel || ""}
+                  onChange={(val) => updateModel("namaModel", val)}
+                />
+                <div>
+                  <p className="font-bold text-[#1a1917]">Fokus:</p>
+                  <InlineAutoText
+                    value={modelPembelajaran.fokus || ""}
+                    onChange={(val) => updateModel("fokus", val)}
+                    ariaLabel="Fokus model pembelajaran"
+                    placeholder="Fokus pendekatan pembelajaran..."
+                    className="mt-0.5"
+                  />
+                </div>
+                <div>
+                  <p className="font-bold text-[#1a1917]">Metode:</p>
+                  <InlineAutoText
+                    value={(modelPembelajaran.metode || []).join(", ")}
+                    onChange={(val) =>
+                      updateModel(
+                        "metode",
+                        val
+                          .split(",")
+                          .map((part) => part.trim())
+                          .filter(Boolean)
+                      )
+                    }
+                    ariaLabel="Metode pembelajaran"
+                    placeholder="Pisahkan dengan koma, mis. Diskusi, Tanya Jawab, Eksplorasi"
+                    singleLine
+                    className="mt-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+
+            {/* 6. Urutan Kegiatan Pembelajaran */}
+            <tr id="bagian-6" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                6. Urutan Kegiatan Pembelajaran
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-4">
+                <div>
+                  <p className="font-bold text-[#1f6358] mb-1">A. Pendahuluan</p>
+                  <InlineBulletList
+                    items={kegiatanPembelajaran.pendahuluan || []}
+                    onChange={(next) => updateKegiatan("pendahuluan", next)}
+                    ariaLabelPrefix="Kegiatan pendahuluan"
+                    addLabel="Tambah langkah pendahuluan"
+                    placeholder="Tulis aktivitas pendahuluan..."
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1f6358] mb-2">
+                    B. Kegiatan Inti ({modelPembelajaran.namaModel || "Sintaks Pembelajaran"})
+                  </p>
+                  <div className="space-y-3">
+                    {(kegiatanPembelajaran.inti || []).map((tahap, idx) => (
+                      <div
+                        key={idx}
+                        className="group/step relative border-l-2 border-[#d4cdc0] pl-3 py-0.5 space-y-1"
+                      >
+                        <div className="flex items-start gap-1.5 pr-6">
+                          <span className="font-bold text-[#1a1917] shrink-0">
+                            {idx + 1}.
+                          </span>
+                          <InlineAutoText
+                            value={tahap.tahapSintaks}
+                            onChange={(val) =>
+                              updateIntiStep(idx, "tahapSintaks", val)
+                            }
+                            ariaLabel={`Nama tahap sintaks ${idx + 1}`}
+                            placeholder="Nama fase / tahap sintaks..."
+                            singleLine
+                            className="font-bold text-[#1a1917]"
+                          />
+                        </div>
+
+                        {(kegiatanPembelajaran.inti || []).length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeIntiStep(idx)}
+                            aria-label={`Hapus tahap sintaks ${idx + 1}`}
+                            title="Hapus tahap"
+                            className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded text-[#8d877c] opacity-0 hover:bg-[#f2ebe0] hover:text-[#b44332] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2a7d6e] group-hover/step:opacity-100 group-focus-within/step:opacity-100 print:hidden cursor-pointer"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+
+                        <div>
+                          <span className="font-semibold text-[#2a2926]">
+                            Aktivitas Guru:
+                          </span>
+                          <InlineAutoText
+                            value={tahap.aktivitasGuru}
+                            onChange={(val) =>
+                              updateIntiStep(idx, "aktivitasGuru", val)
+                            }
+                            ariaLabel={`Aktivitas guru tahap ${idx + 1}`}
+                            placeholder="Tulis peran dan instruksi guru..."
+                            className="mt-0.5"
+                          />
+                        </div>
+
+                        <div>
+                          <span className="font-semibold text-[#2a2926]">
+                            Aktivitas Siswa:
+                          </span>
+                          <InlineAutoText
+                            value={tahap.aktivitasSiswa}
+                            onChange={(val) =>
+                              updateIntiStep(idx, "aktivitasSiswa", val)
+                            }
+                            ariaLabel={`Aktivitas siswa tahap ${idx + 1}`}
+                            placeholder="Tulis kegiatan peserta didik..."
+                            className="mt-0.5"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addIntiStep}
+                    className="mt-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-sans text-[11px] font-medium text-[#6b6862] hover:bg-[#f4f1ea] hover:text-[#2a7d6e] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2a7d6e] active:scale-[0.98] transition-colors duration-100 print:hidden cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    <span>Tambah langkah sintaks</span>
+                  </button>
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1f6358] mb-1">C. Penutup</p>
+                  <InlineBulletList
+                    items={kegiatanPembelajaran.penutup || []}
+                    onChange={(next) => updateKegiatan("penutup", next)}
+                    ariaLabelPrefix="Kegiatan penutup"
+                    addLabel="Tambah langkah penutup"
+                    placeholder="Tulis aktivitas penutup..."
+                  />
+                </div>
+              </td>
+            </tr>
+
+            {/* 7. Asesmen */}
+            <tr id="bagian-7" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                7. Asesmen
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-2.5">
+                <div>
+                  <p className="font-bold text-[#1a1917]">Target Penilaian:</p>
+                  <InlineAutoText
+                    value={asesmen.targetPenilaian || ""}
+                    onChange={(val) => updateAsesmen("targetPenilaian", val)}
+                    ariaLabel="Target penilaian"
+                    placeholder="Individu dan/atau kelompok..."
+                    className="mt-0.5"
+                  />
+                </div>
+                <div>
+                  <p className="font-bold text-[#1a1917]">Jenis Asesmen:</p>
+                  <InlineAutoText
+                    value={(asesmen.jenisAsesmen || []).join(", ")}
+                    onChange={(val) =>
+                      updateAsesmen(
+                        "jenisAsesmen",
+                        val
+                          .split(",")
+                          .map((part) => part.trim())
+                          .filter(Boolean)
+                      )
+                    }
+                    ariaLabel="Jenis asesmen"
+                    placeholder="Formatif, sumatif, observasi..."
+                    className="mt-0.5"
+                  />
+                </div>
+                <div>
+                  <p className="font-bold text-[#1a1917]">
+                    Kriteria Ketercapaian:
+                  </p>
+                  <InlineAutoText
+                    value={asesmen.kriteriaKetercapaian || ""}
+                    onChange={(val) =>
+                      updateAsesmen("kriteriaKetercapaian", val)
+                    }
+                    ariaLabel="Kriteria ketercapaian tujuan pembelajaran"
+                    placeholder="Kriteria ketuntasan peserta didik..."
+                    className="mt-0.5"
+                  />
+                </div>
+                <div>
+                  <p className="font-bold text-[#1a1917]">Cara Penilaian:</p>
+                  <InlineAutoText
+                    value={asesmen.caraPenilaian || ""}
+                    onChange={(val) => updateAsesmen("caraPenilaian", val)}
+                    ariaLabel="Cara penilaian"
+                    placeholder="Observasi, tes tertulis, rubrik unjuk kerja..."
+                    className="mt-0.5"
+                  />
+                </div>
+
+                <div className="pt-1">
+                  <p className="font-bold text-[#1a1917] mb-1.5">
+                    Rubrik Penilaian:
+                  </p>
+                  <table className="w-full border-collapse border border-[#b9b2a6] text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#f5f1e8] text-[#1a1917]">
+                        <th className="border border-[#b9b2a6] px-2 py-1.5 text-left w-[28%] font-bold">
+                          Aspek Penilaian
+                        </th>
+                        <th className="border border-[#b9b2a6] px-2 py-1.5 text-center w-[15%] font-bold">
+                          Skor Maks
+                        </th>
+                        <th className="border border-[#b9b2a6] px-2 py-1.5 text-left font-bold">
+                          Kriteria Indikator
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(asesmen.rubrik || []).map((row, idx) => (
+                        <tr key={idx} className="group/rubrik align-top">
+                          <td className="border border-[#b9b2a6] px-2 py-1.5 font-medium">
+                            <InlineAutoText
+                              value={row.aspek}
+                              onChange={(val) =>
+                                updateRubrikRow(idx, "aspek", val)
+                              }
+                              ariaLabel={`Aspek rubrik ${idx + 1}`}
+                              placeholder="Nama aspek..."
+                            />
+                          </td>
+                          <td className="border border-[#b9b2a6] px-2 py-1.5 text-center tabular-nums">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={row.skorMaks}
+                              onChange={(e) => {
+                                const parsed = Number(e.target.value);
+                                updateRubrikRow(
+                                  idx,
+                                  "skorMaks",
+                                  Number.isFinite(parsed) ? parsed : 0
+                                );
+                              }}
+                              aria-label={`Skor maksimum aspek ${idx + 1}`}
+                              className="w-12 bg-transparent text-center tabular-nums rounded-[3px] hover:bg-[#f4f1ea]/80 focus:bg-[#faf8f4] focus:outline-none focus:ring-1 focus:ring-[#2a7d6e]/45 print:hidden"
+                            />
+                            <span className="hidden print:inline tabular-nums">
+                              {row.skorMaks}
+                            </span>
+                          </td>
+                          <td className="border border-[#b9b2a6] px-2 py-1.5 relative pr-7">
+                            <InlineAutoText
+                              value={row.kriteria}
+                              onChange={(val) =>
+                                updateRubrikRow(idx, "kriteria", val)
+                              }
+                              ariaLabel={`Kriteria rubrik ${idx + 1}`}
+                              placeholder="Deskripsi indikator capaian..."
+                            />
+                            {(asesmen.rubrik || []).length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeRubrikRow(idx)}
+                                aria-label={`Hapus baris rubrik ${idx + 1}`}
+                                title="Hapus aspek"
+                                className="absolute right-1 top-1.5 flex h-5 w-5 items-center justify-center rounded text-[#8d877c] opacity-0 hover:bg-[#f2ebe0] hover:text-[#b44332] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2a7d6e] group-hover/rubrik:opacity-100 group-focus-within/rubrik:opacity-100 print:hidden cursor-pointer"
+                              >
+                                <X size={12} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-[#faf8f4]">
+                        <td className="border border-[#b9b2a6] px-2 py-1 text-left font-bold">
+                          Total Skor
+                        </td>
+                        <td className="border border-[#b9b2a6] px-2 py-1 text-center font-bold tabular-nums">
+                          {totalRubrikScore}
+                        </td>
+                        <td className="border border-[#b9b2a6] px-2 py-1 text-left font-sans text-[11px] text-[#6b6862]">
+                          <button
+                            type="button"
+                            onClick={addRubrikRow}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-[#6b6862] hover:bg-[#f4f1ea] hover:text-[#2a7d6e] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2a7d6e] print:hidden cursor-pointer"
+                          >
+                            <Plus size={12} />
+                            <span>Tambah aspek rubrik</span>
+                          </button>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </td>
+            </tr>
+
+            {/* 8. Refleksi */}
+            <tr id="bagian-8" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                8. Refleksi Guru dan Siswa
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-3">
+                <div>
+                  <p className="font-bold text-[#1a1917] mb-0.5">
+                    Refleksi Guru:
+                  </p>
+                  <InlineBulletList
+                    items={refleksi.refleksiGuru || []}
+                    onChange={(next) => updateRefleksi("refleksiGuru", next)}
+                    ariaLabelPrefix="Refleksi guru"
+                    addLabel="Tambah refleksi guru"
+                    placeholder="Tulis pertanyaan refleksi guru..."
+                  />
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1a1917] mb-0.5">
+                    Refleksi Peserta Didik:
+                  </p>
+                  <InlineBulletList
+                    items={refleksi.refleksiSiswa || []}
+                    onChange={(next) => updateRefleksi("refleksiSiswa", next)}
+                    ariaLabelPrefix="Refleksi siswa"
+                    addLabel="Tambah refleksi siswa"
+                    placeholder="Tulis pertanyaan refleksi siswa..."
+                  />
+                </div>
+              </td>
+            </tr>
+
+            {/* 9. Daftar Pustaka */}
+            <tr id="bagian-9" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                9. Daftar Pustaka
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3">
+                <InlineBulletList
+                  items={daftarPustaka || []}
+                  onChange={(next) =>
+                    onChangeData({ ...data, daftarPustaka: next })
+                  }
+                  ariaLabelPrefix="Daftar pustaka"
+                  addLabel="Tambah rujukan"
+                  placeholder="Tulis sumber rujukan resmi..."
+                />
+              </td>
+            </tr>
+
+            {/* 10. Pengayaan dan Remedial */}
+            <tr id="bagian-10" className="align-top scroll-mt-32">
+              <td className="border border-[#b9b2a6] px-3 py-3 font-bold bg-[#f8f5ef] text-[#1a1917]">
+                10. Pengayaan dan Remedial
+              </td>
+              <td className="border border-[#b9b2a6] px-3.5 py-3 space-y-3">
+                <div>
+                  <p className="font-bold text-[#1a1917]">Pengayaan:</p>
+                  <InlineAutoText
+                    value={pengayaanRemedial.pengayaan || ""}
+                    onChange={(val) => updatePengayaan("pengayaan", val)}
+                    ariaLabel="Kegiatan pengayaan"
+                    placeholder="Kegiatan lanjutan untuk peserta didik tuntas..."
+                    className="mt-0.5"
+                  />
+                </div>
+                <div>
+                  <p className="font-bold text-[#1a1917]">Remedial:</p>
+                  <InlineAutoText
+                    value={pengayaanRemedial.remedial || ""}
+                    onChange={(val) => updatePengayaan("remedial", val)}
+                    ariaLabel="Kegiatan remedial"
+                    placeholder="Bimbingan bagi peserta didik yang memerlukan pendampingan..."
+                    className="mt-0.5"
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* Lembar Pengesahan — sunting langsung di atas blok tanda tangan */}
+      <section
+        id="bagian-pengesahan"
+        aria-label="Lembar Pengesahan"
+        className="mt-10 pt-2 scroll-mt-32"
       >
-        {/* Running Header Resmi (Mirrors DOCX Header with Kurikulum Merdeka Banner & Logo Sekolah) */}
-        <div className="flex justify-between items-center border-b border-[#2a7d6e] pb-2 mb-6">
-          <div className="flex items-center gap-3">
-            {schoolLogo ? (
-              <div className="h-11 w-11 bg-white rounded border border-gray-200 flex items-center justify-center p-0.5 overflow-hidden shadow-xs">
-                <img
-                  src={schoolLogo}
-                  alt="Logo Sekolah"
-                  className="max-h-full max-w-full object-contain"
+        <div className="grid grid-cols-2 gap-8 text-center text-[13.5px] leading-normal">
+          <div>
+            <p>Mengetahui,</p>
+            <p className="font-bold">
+              Kepala Sekolah {informasiUmum.namaInstitusi || "Sekolah"}
+            </p>
+            <div className="h-20" aria-hidden="true" />
+            <InlineAutoText
+              value={safePengesahan.kepalaSekolah.nama}
+              onChange={(val) =>
+                updatePengesahan((prev) => ({
+                  ...prev,
+                  kepalaSekolah: { ...prev.kepalaSekolah, nama: val },
+                }))
+              }
+              ariaLabel="Nama Kepala Sekolah"
+              placeholder="Nama Kepala Sekolah"
+              singleLine
+              align="center"
+              className="font-bold underline uppercase"
+            />
+            <div className="mt-0.5 flex items-baseline justify-center gap-1">
+              {!/^(NIP|NUPTK|NIY|NIK)\b/i.test(safePengesahan.kepalaSekolah.nip.trim()) && (
+                <span>NIP.</span>
+              )}
+              <div className="w-48">
+                <InlineAutoText
+                  value={safePengesahan.kepalaSekolah.nip}
+                  onChange={(val) =>
+                    updatePengesahan((prev) => ({
+                      ...prev,
+                      kepalaSekolah: { ...prev.kepalaSekolah, nip: val },
+                    }))
+                  }
+                  ariaLabel="NIP atau NUPTK Kepala Sekolah"
+                  placeholder="-"
+                  singleLine
+                  align={
+                    /^(NIP|NUPTK|NIY|NIK)\b/i.test(safePengesahan.kepalaSekolah.nip.trim())
+                      ? "center"
+                      : "left"
+                  }
                 />
               </div>
-            ) : null}
-            <div className="text-left leading-tight">
-              <span className="font-bold text-gray-900 text-[13px] block">
-                {informasiUmum.namaInstitusi || "Sekolah Indonesia"}
-              </span>
-              <span className="text-gray-500 text-[11px] italic">
-                Template Modul Ajar Resmi
-              </span>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <img
-              src="/header-kurikulum-merdeka.png"
-              alt="Kurikulum Merdeka"
-              className="h-10 sm:h-11 w-auto object-contain"
+
+          <div>
+            <InlineAutoText
+              value={safePengesahan.kotaTanggal}
+              onChange={(val) =>
+                updatePengesahan((prev) => ({
+                  ...prev,
+                  kotaTanggal: val,
+                }))
+              }
+              ariaLabel="Kota dan tanggal pengesahan"
+              placeholder="Kota, tanggal bulan 2026"
+              singleLine
+              align="center"
             />
-          </div>
-        </div>
-
-        {/* Document Header */}
-        <div className="text-center mb-6">
-          <h1 className="text-xl sm:text-2xl font-bold uppercase tracking-tight text-gray-950 mb-1">
-            MODUL AJAR {informasiUmum.mataPelajaran ? informasiUmum.mataPelajaran.toUpperCase() : ""} {informasiUmum.jenjangSekolah || "SMP/SMA/SMK"} {informasiUmum.kelas ? `KELAS ${informasiUmum.kelas}` : ""}
-          </h1>
-          <h2 className="text-lg sm:text-xl font-bold text-[#1f6358] uppercase tracking-wide">
-            KURIKULUM MERDEKA
-          </h2>
-        </div>
-
-        {/* 10-Component Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse border border-gray-400 text-[13px] leading-relaxed">
-            <thead>
-              <tr className="bg-[#2a7d6e] text-white">
-                <th className="border border-gray-400 p-2.5 text-left w-[30%] font-bold text-[14px]">
-                  No. &amp; Komponen
-                </th>
-                <th className="border border-gray-400 p-2.5 text-left w-[70%] font-bold text-[14px]">
-                  Deskripsi / Keterangan
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {/* 1. Informasi Umum */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  1. Informasi Umum Perangkat Ajar
-                </td>
-                <td className="border border-gray-400 p-3 space-y-1">
-                  <p><span className="font-semibold">Nama Penyusun:</span> {informasiUmum.namaPenyusun}</p>
-                  <p><span className="font-semibold">Nama Institusi:</span> {informasiUmum.namaInstitusi}</p>
-                  <p><span className="font-semibold">Mata Pelajaran:</span> {informasiUmum.mataPelajaran || "-"}</p>
-                  <p><span className="font-semibold">Tahun Penyusunan:</span> {informasiUmum.tahunPenyusunan}</p>
-                  <p><span className="font-semibold">Jenjang Sekolah:</span> {informasiUmum.jenjangSekolah}</p>
-                  <p><span className="font-semibold">Fase / Kelas:</span> Fase {informasiUmum.fase} / Kelas {informasiUmum.kelas}</p>
-                  <p><span className="font-semibold">Alokasi Waktu:</span> {informasiUmum.alokasiWaktu}</p>
-                </td>
-              </tr>
-
-              {/* 2. Tujuan Pembelajaran */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  2. Tujuan Pembelajaran
-                </td>
-                <td className="border border-gray-400 p-3 space-y-2.5">
-                  <div>
-                    <p className="font-semibold text-gray-900">Fase Capaian Pembelajaran (CP):</p>
-                    <p className="italic text-gray-800 mt-0.5">{tujuanPembelajaran.faseCP}</p>
-                  </div>
-
-                  {tujuanPembelajaran.elemenCP && tujuanPembelajaran.elemenCP.length > 0 && (
-                    <div>
-                      <p className="font-semibold text-gray-900">Elemen / Domain CP:</p>
-                      <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
-                        {tujuanPembelajaran.elemenCP.map((e, i) => (
-                          <li key={i}>{e}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  <div>
-                    <p className="font-semibold text-gray-900">Tujuan Pembelajaran:</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
-                      {(tujuanPembelajaran.tujuan || []).map((t, i) => (
-                        <li key={i}>{t}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div>
-                    <p className="font-semibold text-gray-900">Pertanyaan Pemantik:</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
-                      {(tujuanPembelajaran.pertanyaanPemantik || []).map((q, i) => (
-                        <li key={i}>{q}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <p>
-                    <span className="font-semibold">Lingkungan Belajar:</span> {tujuanPembelajaran.lingkunganBelajar || "Ruang kelas dan laboratorium"}
-                  </p>
-                </td>
-              </tr>
-
-              {/* 3. Profil Pelajar Pancasila */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  3. Profil Pelajar Pancasila
-                </td>
-                <td className="border border-gray-400 p-3">
-                  <p className="font-semibold text-gray-900 mb-1">
-                    Dimensi Terpilih:
-                  </p>
-                  <ul className="list-disc pl-5 space-y-0.5">
-                    {(profilPelajarPancasila || []).map((p, i) => (
-                      <li key={i} className="font-medium text-gray-900">{p}</li>
-                    ))}
-                  </ul>
-                </td>
-              </tr>
-
-              {/* 4. Materi, Alat, dan Bahan */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  4. Materi Ajar, Alat, dan Bahan
-                </td>
-                <td className="border border-gray-400 p-3 space-y-2">
-                  <p><span className="font-semibold">Materi Pokok:</span> {materiAlatBahan.materiUtama}</p>
-                  
-                  <div>
-                    <p className="font-semibold text-gray-900">Sumber Belajar:</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
-                      {(materiAlatBahan.sumberBelajar || []).map((s, i) => (
-                        <li key={i}>{s}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div>
-                    <p className="font-semibold text-gray-900">Sarana dan Prasarana:</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
-                      {(materiAlatBahan.fasilitas || []).map((f, i) => (
-                        <li key={i}>{f}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </td>
-              </tr>
-
-              {/* 5. Model Pembelajaran */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  5. Model Pembelajaran
-                </td>
-                <td className="border border-gray-400 p-3 space-y-1">
-                  <p><span className="font-semibold">Model:</span> {modelPembelajaran.namaModel}</p>
-                  <p><span className="font-semibold">Fokus:</span> {modelPembelajaran.fokus}</p>
-                  <p><span className="font-semibold">Metode:</span> {(modelPembelajaran.metode || []).join(", ")}</p>
-                </td>
-              </tr>
-
-              {/* 6. Urutan Kegiatan Pembelajaran */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  6. Urutan Kegiatan Pembelajaran
-                </td>
-                <td className="border border-gray-400 p-3 space-y-3">
-                  <div>
-                    <p className="font-bold text-[#1f6358]">A. Pendahuluan</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-1">
-                      {(kegiatanPembelajaran.pendahuluan || []).map((p, i) => (
-                        <li key={i}>{p}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div>
-                    <p className="font-bold text-[#1f6358]">
-                      B. Kegiatan Inti ({modelPembelajaran.namaModel})
-                    </p>
-                    <div className="space-y-2.5 mt-1.5">
-                      {(kegiatanPembelajaran.inti || []).map((tahap, idx) => (
-                        <div key={idx} className="p-2.5 bg-gray-50 rounded border border-gray-200">
-                          <p className="font-bold text-gray-950">
-                            {idx + 1}. {tahap.tahapSintaks}
-                          </p>
-                          <p className="mt-1">
-                            <span className="font-semibold text-gray-800">Aktivitas Guru:</span> {tahap.aktivitasGuru}
-                          </p>
-                          <p className="mt-0.5">
-                            <span className="font-semibold text-gray-800">Aktivitas Siswa:</span> {tahap.aktivitasSiswa}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="font-bold text-[#1f6358]">C. Penutup</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-1">
-                      {(kegiatanPembelajaran.penutup || []).map((p, i) => (
-                        <li key={i}>{p}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </td>
-              </tr>
-
-              {/* 7. Asesmen */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  7. Asesmen
-                </td>
-                <td className="border border-gray-400 p-3 space-y-2">
-                  <p><span className="font-semibold">Target Penilaian:</span> {asesmen.targetPenilaian}</p>
-                  <p><span className="font-semibold">Jenis Asesmen:</span> {(asesmen.jenisAsesmen || []).join(", ")}</p>
-                  <p><span className="font-semibold">Kriteria Ketercapaian:</span> {asesmen.kriteriaKetercapaian}</p>
-                  <p><span className="font-semibold">Cara Penilaian:</span> {asesmen.caraPenilaian}</p>
-
-                  <div className="mt-2">
-                    <p className="font-semibold text-gray-900 mb-1">Rubrik Penilaian:</p>
-                    <table className="w-full border-collapse border border-gray-400 text-[12px]">
-                      <thead>
-                        <tr className="bg-gray-100 text-gray-800">
-                          <th className="border border-gray-400 p-1.5 text-left">Aspek Penilaian</th>
-                          <th className="border border-gray-400 p-1.5 text-center w-16">Skor Maks</th>
-                          <th className="border border-gray-400 p-1.5 text-left">Kriteria Indikator</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(asesmen.rubrik || []).map((r, i) => (
-                          <tr key={i}>
-                            <td className="border border-gray-400 p-1.5 font-medium">{r.aspek}</td>
-                            <td className="border border-gray-400 p-1.5 text-center">{r.skorMaks}</td>
-                            <td className="border border-gray-400 p-1.5">{r.kriteria}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </td>
-              </tr>
-
-              {/* 8. Refleksi */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  8. Refleksi Guru dan Siswa
-                </td>
-                <td className="border border-gray-400 p-3 space-y-2">
-                  <div>
-                    <p className="font-semibold text-gray-900">Refleksi Guru:</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
-                      {(refleksi.refleksiGuru || []).map((rg, i) => (
-                        <li key={i}>{rg}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div>
-                    <p className="font-semibold text-gray-900">Refleksi Siswa:</p>
-                    <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
-                      {(refleksi.refleksiSiswa || []).map((rs, i) => (
-                        <li key={i}>{rs}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </td>
-              </tr>
-
-              {/* 9. Daftar Pustaka */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  9. Daftar Pustaka
-                </td>
-                <td className="border border-gray-400 p-3">
-                  <ul className="list-disc pl-5 space-y-0.5">
-                    {(daftarPustaka || []).map((dp, i) => (
-                      <li key={i}>{dp}</li>
-                    ))}
-                  </ul>
-                </td>
-              </tr>
-
-              {/* 10. Pengayaan dan Remedial */}
-              <tr className="align-top hover:bg-gray-50/50">
-                <td className="border border-gray-400 p-3 font-bold bg-[#faf7f2] text-gray-900">
-                  10. Pengayaan dan Remedial
-                </td>
-                <td className="border border-gray-400 p-3 space-y-2">
-                  <div>
-                    <p className="font-semibold text-gray-900">Pengayaan:</p>
-                    <p className="mt-0.5">{pengayaanRemedial.pengayaan}</p>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-gray-900">Remedial:</p>
-                    <p className="mt-0.5">{pengayaanRemedial.remedial}</p>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        {/* Lembar Pengesahan (2-Column Signature Table) */}
-        <div className="mt-8 pt-4">
-          <div className="grid grid-cols-2 text-center text-[13px] leading-normal">
-            <div>
-              <p>Mengetahui,</p>
-              <p className="font-bold">
-                Kepala Sekolah {informasiUmum.namaInstitusi || "Sekolah"}
-              </p>
-              <div className="h-20"></div> {/* Space for signature / stamp */}
-              <p className="font-bold underline uppercase">
-                {lembarPengesahan?.kepalaSekolah?.nama || "Kepala Sekolah, M.Pd"}
-              </p>
-              <p>NIP. {lembarPengesahan?.kepalaSekolah?.nip || "-"}</p>
-            </div>
-
-            <div>
-              <p>{lembarPengesahan?.kotaTanggal || "..................., ................ 2026"}</p>
-              <p className="font-bold">Guru Mata Pelajaran,</p>
-              <div className="h-20"></div> {/* Space for signature */}
-              <p className="font-bold underline uppercase">
-                {lembarPengesahan?.guruPengajar?.nama || informasiUmum.namaPenyusun || "Guru Pengajar"}
-              </p>
-              <p>NIP. {lembarPengesahan?.guruPengajar?.nip || "-"}</p>
+            <p className="font-bold">Guru Mata Pelajaran,</p>
+            <div className="h-20" aria-hidden="true" />
+            <InlineAutoText
+              value={safePengesahan.guruPengajar.nama}
+              onChange={(val) =>
+                updatePengesahan((prev) => ({
+                  ...prev,
+                  guruPengajar: { ...prev.guruPengajar, nama: val },
+                }))
+              }
+              ariaLabel="Nama Guru Mata Pelajaran"
+              placeholder="Nama Guru Pengajar"
+              singleLine
+              align="center"
+              className="font-bold underline uppercase"
+            />
+            <div className="mt-0.5 flex items-baseline justify-center gap-1">
+              {!/^(NIP|NUPTK|NIY|NIK)\b/i.test(safePengesahan.guruPengajar.nip.trim()) && (
+                <span>NIP.</span>
+              )}
+              <div className="w-48">
+                <InlineAutoText
+                  value={safePengesahan.guruPengajar.nip}
+                  onChange={(val) =>
+                    updatePengesahan((prev) => ({
+                      ...prev,
+                      guruPengajar: { ...prev.guruPengajar, nip: val },
+                    }))
+                  }
+                  ariaLabel="NIP atau NUPTK Guru Mata Pelajaran"
+                  placeholder="-"
+                  singleLine
+                  align={
+                    /^(NIP|NUPTK|NIY|NIK)\b/i.test(safePengesahan.guruPengajar.nip.trim())
+                      ? "center"
+                      : "left"
+                  }
+                />
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </section>
+    </article>
   );
 }

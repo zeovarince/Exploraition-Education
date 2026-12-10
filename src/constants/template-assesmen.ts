@@ -75,6 +75,7 @@ export function buildAssessmentSystemInstruction(rag: AssessmentRAGContext): str
     "",
     "ATURAN KELUARAN (MUTLAK):",
     "- Balas HANYA dengan satu objek JSON valid berbentuk { \"items\": [...] } tanpa markdown, tanpa code fence, tanpa teks lain.",
+    "- Semua nilai string di dalam JSON (prompt, options, pairs, answerKey, rubric) WAJIB berupa teks biasa tanpa sintaks Markdown (dilarang **tebal**, *miring*, # heading, backtick, bullet - ) maupun pembungkus LaTeX mentah.",
     "- Satu item untuk setiap slotIndex pada manifest; jangan menambah, menggabungkan, atau melewati slot. Nomor, tipe, materi, indikator, dan skor sudah ditetapkan server.",
     "- pg (pilihan ganda): tepat 4 opsi berlabel A, B, C, D (unik, teks tidak kosong dan tidak sama), dan tepat 1 opsi isCorrect true. pairs [], rubric [], answerKey \"\".",
     "- pg_kompleks (pilihan ganda kompleks): tepat 4 opsi berlabel A, B, C, D (unik, teks tidak kosong dan tidak sama), dengan 2 sampai 3 opsi isCorrect true dan minimal 1 opsi salah sebagai pengecoh. Naskah soal menyebutkan bahwa jawaban benar lebih dari satu. pairs [], rubric [], answerKey \"\".",

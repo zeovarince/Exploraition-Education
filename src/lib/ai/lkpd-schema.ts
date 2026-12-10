@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stripMarkdownSyntax } from "@/lib/ai/sanitize-plain-text";
 import type { StructuredModulAjarData } from "@/types/modul";
 import type {
   LkpdAktivitasTipe,
@@ -464,8 +465,16 @@ export function formatLkpdIssues(error: z.ZodError): string[] {
  * Renderer sudah menambahkan "📌 Contoh:", jadi awalan serupa harus dibuang
  * agar tidak muncul dobel ("📌 Contoh: 📌 Contoh Identifikasi: ...").
  */
+function cleanText(value: string): string {
+  return stripMarkdownSyntax(value);
+}
+
+function cleanListItem(value: string): string {
+  return stripMarkdownSyntax(value, { stripLeadingListMarker: true });
+}
+
 function cleanContohTeks(value: string): string {
-  return value
+  return stripMarkdownSyntax(value, { stripLeadingListMarker: true })
     .replace(/^\s*📌\s*/u, "")
     .replace(/^\s*contoh[^:]{0,40}:\s*/iu, "")
     .trim();
@@ -486,46 +495,46 @@ export function normalizeLkpd(
 
     return {
       id,
-      judul: item.judul.trim(),
+      judul: cleanText(item.judul),
       tipe: item.tipe as LkpdAktivitasTipe,
-      instruksi: item.instruksi.trim(),
+      instruksi: cleanText(item.instruksi),
       stimulus: item.stimulus
         ? {
-            judul: item.stimulus.judul?.trim() || undefined,
-            paragraf: item.stimulus.paragraf.map((p) => p.trim()),
+            judul: item.stimulus.judul ? cleanText(item.stimulus.judul) || undefined : undefined,
+            paragraf: item.stimulus.paragraf.map((p) => cleanText(p)),
           }
         : undefined,
       pertanyaan: item.pertanyaan?.map((pertanyaan, questionIndex) => ({
         nomor: pertanyaan.nomor ?? questionIndex + 1,
-        teks: pertanyaan.teks.trim(),
+        teks: cleanListItem(pertanyaan.teks),
         tipeJawaban: pertanyaan.tipeJawaban,
-        opsi: pertanyaan.opsi?.map((opsi) => opsi.trim()),
+        opsi: pertanyaan.opsi?.map((opsi) => cleanListItem(opsi)),
         barisJawaban: clamp(pertanyaan.barisJawaban ?? 2, 1, 5),
       })),
       tabel: item.tabel
         ? {
-            kolom: item.tabel.kolom.map((kolom) => kolom.trim()),
+            kolom: item.tabel.kolom.map((kolom) => cleanText(kolom)),
             baris: item.tabel.baris.map((baris) =>
-              baris.map((sel) => (sel ?? "").toString())
+              baris.map((sel) => cleanText((sel ?? "").toString()))
             ),
             barisKosongTambahan: item.tabel.barisKosongTambahan ?? 0,
           }
         : undefined,
       kataKunci: item.kataKunci?.map((kata) => ({
-        kata: kata.kata.trim(),
-        jenisDiharapkan: kata.jenisDiharapkan?.trim() || undefined,
+        kata: cleanText(kata.kata),
+        jenisDiharapkan: kata.jenisDiharapkan ? cleanText(kata.jenisDiharapkan) || undefined : undefined,
       })),
-      alatBahan: item.alatBahan?.map((alat) => alat.trim()),
-      langkahKerja: item.langkahKerja?.map((langkah) => langkah.trim()),
+      alatBahan: item.alatBahan?.map((alat) => cleanListItem(alat)),
+      langkahKerja: item.langkahKerja?.map((langkah) => cleanListItem(langkah)),
     };
   });
 
   const aspekRubrik = content.rubrik.aspek.map((aspek) => ({
-    aspek: aspek.aspek.trim(),
-    sangatBaik: aspek.sangatBaik.trim(),
-    baik: aspek.baik.trim(),
-    cukup: aspek.cukup.trim(),
-    perluBimbingan: aspek.perluBimbingan.trim(),
+    aspek: cleanText(aspek.aspek),
+    sangatBaik: cleanText(aspek.sangatBaik),
+    baik: cleanText(aspek.baik),
+    cukup: cleanText(aspek.cukup),
+    perluBimbingan: cleanText(aspek.perluBimbingan),
   }));
 
   const skorMaks = aspekRubrik.length * 4;
@@ -546,34 +555,34 @@ export function normalizeLkpd(
       tahunPenyusunan:
         input.identitas.tahunAjaran.split("/")[0]?.trim() || "2026",
     },
-    tujuanPembelajaran: content.tujuanPembelajaran.map((t) => t.trim()),
-    petunjukBelajar: content.petunjukBelajar.map((p) => p.trim()),
+    tujuanPembelajaran: content.tujuanPembelajaran.map((t) => cleanListItem(t)),
+    petunjukBelajar: content.petunjukBelajar.map((p) => cleanListItem(p)),
     pojokLiterasi: {
-      judul: content.pojokLiterasi.judul.trim(),
-      hook: content.pojokLiterasi.hook?.trim() || "📖 TAHUKAH KAMU?",
-      paragraf: content.pojokLiterasi.paragraf.map((p) => p.trim()),
+      judul: cleanText(content.pojokLiterasi.judul),
+      hook: content.pojokLiterasi.hook ? cleanText(content.pojokLiterasi.hook) || "📖 TAHUKAH KAMU?" : "📖 TAHUKAH KAMU?",
+      paragraf: content.pojokLiterasi.paragraf.map((p) => cleanText(p)),
       contoh: content.pojokLiterasi.contoh.map((contoh) => ({
         teks: cleanContohTeks(contoh.teks),
-        keterangan: contoh.keterangan?.trim() || undefined,
+        keterangan: contoh.keterangan ? cleanText(contoh.keterangan) || undefined : undefined,
       })),
       istilahKunci: input.pengaturan.sertakanIstilahKunci
         ? content.pojokLiterasi.istilahKunci?.map((istilah) => ({
-            istilah: istilah.istilah.trim(),
-            definisi: istilah.definisi.trim(),
+            istilah: cleanText(istilah.istilah),
+            definisi: cleanText(istilah.definisi),
           }))
         : undefined,
     },
     aktivitas,
     refleksi: {
       instruksi:
-        content.refleksi.instruksi?.trim() ||
+        (content.refleksi.instruksi ? cleanText(content.refleksi.instruksi) : "") ||
         "Berikan tanda centang (✔) pada kolom yang paling menggambarkan perasaan dan pemahamanmu setelah mengikuti pembelajaran hari ini!",
-      pernyataan: content.refleksi.pernyataan.map((p) => p.trim()),
-      skala: content.refleksi.skala.map((s) => s.trim()),
+      pernyataan: content.refleksi.pernyataan.map((p) => cleanListItem(p)),
+      skala: content.refleksi.skala.map((s) => cleanText(s)),
     },
     rubrik: {
       instruksi:
-        content.rubrik.instruksi?.trim() ||
+        (content.rubrik.instruksi ? cleanText(content.rubrik.instruksi) : "") ||
         "Bagian ini diisi oleh guru untuk mengevaluasi hasil kerja peserta didik.",
       aspek: aspekRubrik,
       skorMaks,
@@ -585,8 +594,9 @@ export function normalizeLkpd(
       kotaTanggal: "...................., ....................",
       guru: {
         nama: input.identitas.namaGuru,
-        nip: content.lembarPengesahan?.guru?.nip?.trim() || "-",        jabatan:
-          content.lembarPengesahan?.guru?.jabatan?.trim() ||
+        nip: (content.lembarPengesahan?.guru?.nip ? cleanText(content.lembarPengesahan.guru.nip) : "") || "-",
+        jabatan:
+          (content.lembarPengesahan?.guru?.jabatan ? cleanText(content.lembarPengesahan.guru.jabatan) : "") ||
           `Guru Kelas ${input.identitas.kelas} / ${input.identitas.mataPelajaran}`,
       },
     },

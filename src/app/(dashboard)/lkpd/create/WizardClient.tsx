@@ -227,7 +227,7 @@ export default function WizardClient() {
   if (!ENABLE_LKPD) {
     return (
       <div className="max-w-xl mx-auto px-4 py-[80px]">
-        <div className="rounded-xl border border-[#e2dbd0] bg-[#faf8f4] p-6 flex gap-3">
+        <div className="rounded-md border border-[#e2dbd0] bg-[#faf8f4] p-5 flex gap-3">
           <Info size={20} className="text-[#d4940a] shrink-0 mt-0.5" />
           <div>
             <p className="text-[15px] font-semibold text-[#1a1917]">

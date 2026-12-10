@@ -1,4 +1,5 @@
 import { MODEL_PEMBELAJARAN } from "@/constants/models";
+import { stripMarkdownSyntax } from "@/lib/ai/sanitize-plain-text";
 import type { StructuredModulAjarData } from "@/types/modul";
 
 /**
@@ -63,11 +64,13 @@ function toTextList(value: unknown): string[] {
   } else {
     items = [];
   }
-  return items.map(stripAiDisclaimer).filter((item) => item.length > 0);
+  return items
+    .map((item) => stripMarkdownSyntax(stripAiDisclaimer(item), { stripLeadingListMarker: true }))
+    .filter((item) => item.length > 0);
 }
 
 function toText(value: unknown): string {
-  return stripAiDisclaimer(aiValueToText(value));
+  return stripMarkdownSyntax(stripAiDisclaimer(aiValueToText(value)));
 }
 
 function section(value: unknown): Record<string, unknown> {
@@ -76,7 +79,24 @@ function section(value: unknown): Record<string, unknown> {
 
 /** Seragamkan bentuk StructuredModulAjarData; aman dipanggil berulang (idempoten). */
 export function normalizeModulAjarData<T extends StructuredModulAjarData>(input: T): T {
-  const data = { ...input } as T & Record<string, unknown>;
+  const safeInput = isPlainObject(input) ? input : ({} as Record<string, unknown>);
+  const data = { ...safeInput } as T & Record<string, unknown>;
+
+  const info = section(data.informasiUmum);
+  data.informasiUmum = {
+    ...info,
+    namaPenyusun: toText(info.namaPenyusun),
+    namaInstitusi: toText(info.namaInstitusi),
+    mataPelajaran: info.mataPelajaran !== undefined ? toText(info.mataPelajaran) : undefined,
+    tahunPenyusunan: toText(info.tahunPenyusunan),
+    ...(info.semester !== undefined ? { semester: toText(info.semester) } : {}),
+    jenjangSekolah: toText(info.jenjangSekolah),
+    fase: toText(info.fase),
+    kelas: toText(info.kelas),
+    alokasiWaktu: toText(info.alokasiWaktu),
+    ...(info.bab !== undefined ? { bab: toText(info.bab) } : {}),
+    ...(info.topik !== undefined ? { topik: toText(info.topik) } : {}),
+  } as StructuredModulAjarData["informasiUmum"];
 
   const tujuan = section(data.tujuanPembelajaran);
   data.tujuanPembelajaran = {
@@ -161,6 +181,30 @@ export function normalizeModulAjarData<T extends StructuredModulAjarData>(input:
     pengayaan: toText(pengayaan.pengayaan),
     remedial: toText(pengayaan.remedial),
   } as StructuredModulAjarData["pengayaanRemedial"];
+
+  if (data.lembarPengesahan !== undefined) {
+    const pengesahan = section(data.lembarPengesahan);
+    const kepsek = section(pengesahan.kepalaSekolah);
+    const guru = section(pengesahan.guruPengajar);
+    data.lembarPengesahan = {
+      ...pengesahan,
+      ...(pengesahan.kotaTanggal !== undefined
+        ? { kotaTanggal: toText(pengesahan.kotaTanggal) }
+        : {}),
+      kepalaSekolah: {
+        ...kepsek,
+        nama: toText(kepsek.nama),
+        nip: toText(kepsek.nip),
+        ...(kepsek.jabatan !== undefined ? { jabatan: toText(kepsek.jabatan) } : {}),
+      },
+      guruPengajar: {
+        ...guru,
+        nama: toText(guru.nama),
+        nip: toText(guru.nip),
+        ...(guru.jabatan !== undefined ? { jabatan: toText(guru.jabatan) } : {}),
+      },
+    } as StructuredModulAjarData["lembarPengesahan"];
+  }
 
   return data as T;
 }

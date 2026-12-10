@@ -7,7 +7,6 @@ import {
   Info,
   Minus,
   Plus,
-  Sparkles,
 } from "lucide-react";
 import type {
   LkpdLevelKesulitan,
@@ -44,7 +43,7 @@ interface StepIdentitasProps {
 }
 
 const inputClass =
-  "w-full bg-white border rounded-md px-[14px] h-[40px] text-[15px] text-[#1a1917] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e]/20 transition-shadow";
+  "w-full bg-white border rounded-sm px-2.5 h-8 text-[12.5px] text-[#1a1917] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e]/20 transition-shadow";
 
 function fieldBorder(hasError: boolean): string {
   return hasError
@@ -69,7 +68,7 @@ function Toggle({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="flex items-start justify-between gap-4 w-full text-left rounded-lg border border-[#e2dbd0] bg-white px-4 py-3 hover:border-[#b8c9c5] transition-colors cursor-pointer"
+      className="flex items-start justify-between gap-4 w-full text-left rounded-md border border-[#e2dbd0] bg-white px-3.5 py-2.5 hover:border-[#b8c9c5] transition-colors cursor-pointer"
     >
       <span>
         <span className="block text-[13px] font-medium text-[#1a1917]">
@@ -118,7 +117,7 @@ function Stepper({
           onClick={() => onChange(Math.max(min, value - 1))}
           disabled={value <= min}
           aria-label={`Kurangi ${label}`}
-          className="h-9 w-9 rounded-md border border-[#e2dbd0] bg-white grid place-items-center text-[#444340] hover:border-[#2a7d6e] hover:text-[#2a7d6e] transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          className="h-8 w-8 rounded-sm border border-[#e2dbd0] bg-white grid place-items-center text-[#444340] hover:border-[#2a7d6e] hover:text-[#2a7d6e] transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
         >
           <Minus size={15} />
         </button>
@@ -130,7 +129,7 @@ function Stepper({
           onClick={() => onChange(Math.min(max, value + 1))}
           disabled={value >= max}
           aria-label={`Tambah ${label}`}
-          className="h-9 w-9 rounded-md border border-[#e2dbd0] bg-white grid place-items-center text-[#444340] hover:border-[#2a7d6e] hover:text-[#2a7d6e] transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          className="h-8 w-8 rounded-sm border border-[#e2dbd0] bg-white grid place-items-center text-[#444340] hover:border-[#2a7d6e] hover:text-[#2a7d6e] transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
         >
           <Plus size={15} />
         </button>
@@ -191,34 +190,34 @@ export default function StepIdentitas({
   };
 
   return (
-    <div className="max-w-5xl mx-auto w-full px-4 py-[48px]">
+    <div className="max-w-5xl mx-auto w-full px-4 py-4">
       <button
         type="button"
         onClick={onBack}
-        className="mb-5 flex items-center gap-2 text-[#6b6862] hover:text-[#1a1917] transition-colors text-[14px] font-medium cursor-pointer"
+        className="mb-3 flex items-center gap-1.5 text-[#6b6862] hover:text-[#1a1917] transition-colors text-[12px] font-medium cursor-pointer"
       >
-        <ArrowLeft size={16} />
+        <ArrowLeft size={13} />
         Kembali ke Sumber &amp; Format
       </button>
 
       <WizardStepper step={2} />
 
-      <div className="text-center mb-8">
-        <h1 className="font-display text-[36px] sm:text-[40px] font-bold text-[#1a1917] mb-3 tracking-[-0.8px]">
+      <div className="text-center mb-4">
+        <h1 className="font-display text-[20px] sm:text-[22px] font-semibold text-[#1a1917] mb-1 tracking-tight">
           Identitas &amp; Konteks LKPD
         </h1>
-        <p className="text-[#444340] text-[15px] font-medium max-w-2xl mx-auto leading-relaxed">
+        <p className="text-[#5c5852] text-[12px] max-w-xl mx-auto leading-relaxed">
           Data ini menjadi acuan penyusunan LKPD Anda. Fase terisi otomatis dari jenjang
           dan kelas, tetapi masih bisa kamu sesuaikan.
         </p>
         {sumberJudul && (
-          <p className="mt-2 text-[12px] font-medium text-[#2a7d6e]">
+          <p className="mt-1 text-[11.5px] font-medium text-[#2a7d6e]">
             Sumber: {sumberJudul}
           </p>
         )}
       </div>
 
-      <div className="w-full max-w-[720px] mx-auto bg-[#f0ebe0] rounded-[16px] p-6 sm:p-8 border border-[#e2dbd0] shadow-sm space-y-6">
+      <div className="w-full max-w-[660px] mx-auto bg-white rounded-md p-4 sm:p-5 border border-[#e2dbd0] space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div>
             <label
@@ -391,7 +390,7 @@ export default function StepIdentitas({
               onChange={(event) => update({ materi: event.target.value })}
               placeholder="Contoh: Kalimat Transitif dan Intransitif"
               aria-invalid={Boolean(errors.materi)}
-              className={`w-full bg-white border rounded-md px-[14px] py-2.5 text-[15px] min-h-[92px] resize-y text-[#1a1917] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e]/20 ${fieldBorder(
+              className={`w-full bg-white border rounded-sm px-3 py-2 text-[13.5px] min-h-[84px] resize-y text-[#1a1917] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e]/20 ${fieldBorder(
                 Boolean(errors.materi)
               )}`}
             />
@@ -459,7 +458,7 @@ export default function StepIdentitas({
         </div>
 
         {sumberTujuan.length > 0 && (
-          <div className="rounded-lg border border-[#d5ebe5] bg-white p-4">
+          <div className="rounded-md border border-[#d5ebe5] bg-white p-3.5">
             <p className="text-[11px] font-inter uppercase tracking-wide text-[#2a7d6e] mb-2">
               Tujuan Pembelajaran Modul Sumber
             </p>
@@ -517,7 +516,7 @@ export default function StepIdentitas({
             Level kesulitan
           </span>
           <div
-            className="inline-flex rounded-lg border border-[#e2dbd0] bg-[#faf8f4] p-1 mb-5"
+            className="inline-flex rounded-sm border border-[#e2dbd0] bg-[#faf8f4] p-0.5 mb-4"
             role="radiogroup"
             aria-label="Level kesulitan"
           >
@@ -592,11 +591,10 @@ export default function StepIdentitas({
           type="button"
           onClick={onGenerate}
           disabled={!valid}
-          className="bg-[#2a7d6e] text-white font-medium text-[14px] px-7 h-[44px] rounded-md hover:bg-[#1f6358] transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#2a7d6e] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          className="bg-[#2a7d6e] text-white font-medium text-[14px] px-6 h-[42px] rounded-md hover:bg-[#1f6358] active:scale-[0.97] transition-all duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#2a7d6e] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <Sparkles size={16} />
-          <span>Generate LKPD</span>
-          <ArrowRight size={16} />
+          <span>Susun LKPD</span>
+          <ArrowRight size={15} />
         </button>
       </div>
 

@@ -19,6 +19,12 @@ export const cellBorder = {
   color: COLOR_BORDER_HEX,
 };
 
+export const noneBorder = {
+  style: BorderStyle.NONE,
+  size: 0,
+  color: "auto",
+};
+
 export const tableBorders = {
   top: cellBorder,
   bottom: cellBorder,
@@ -26,6 +32,22 @@ export const tableBorders = {
   right: cellBorder,
   insideHorizontal: cellBorder,
   insideVertical: cellBorder,
+};
+
+export const noTableBorders = {
+  top: noneBorder,
+  bottom: noneBorder,
+  left: noneBorder,
+  right: noneBorder,
+  insideHorizontal: noneBorder,
+  insideVertical: noneBorder,
+};
+
+export const noCellBorders = {
+  top: noneBorder,
+  bottom: noneBorder,
+  left: noneBorder,
+  right: noneBorder,
 };
 
 export interface DocxParagraphOptions {
@@ -46,6 +68,7 @@ export interface DocxCellOptions {
   shadingColor?: string;
   bold?: boolean;
   verticalAlign?: "top" | "center" | "bottom";
+  borders?: IBordersOptions;
 }
 
 /** Membuat paragraf Times New Roman dengan jarak dan ukuran standar Modul Ajar. */
@@ -86,6 +109,7 @@ export function createCell(
       ? { type: ShadingType.CLEAR, fill: options.shadingColor }
       : undefined,
     verticalAlign: options?.verticalAlign,
+    borders: options?.borders,
     margins: {
       top: 120,
       bottom: 120,

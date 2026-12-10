@@ -78,9 +78,18 @@ export async function GET(req: NextRequest) {
       data: modules || [],
     });
   } catch (error: unknown) {
+    const msg = errorMessage(error);
+    const isCloudUnavailable = /profil cloud|fetch failed|network|timeout/i.test(msg);
+    if (isCloudUnavailable) {
+      console.warn("[GET /api/modules] Cloud sementara tidak terjangkau:", msg);
+      return NextResponse.json(
+        { success: false, error: msg },
+        { status: 503 }
+      );
+    }
     console.error("[GET /api/modules] Exception:", error);
     return NextResponse.json(
-      { success: false, error: errorMessage(error) },
+      { success: false, error: msg },
       { status: 500 }
     );
   }

@@ -14,11 +14,16 @@ import {
   User,
   Edit3,
   Check,
-  Sparkles,
+  Info,
+  Compass,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { supabase } from "@/lib/supabase/client";
 import { ENABLE_LKPD } from "@/constants/features";
+import {
+  resolvePageInfoGuide,
+  TOUR_EVENT_NAME,
+} from "@/components/tour/tour-steps";
 
 interface UserProfileState {
   name: string;
@@ -33,8 +38,10 @@ export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
+  const [isInfoOpen, setIsInfoOpen] = useState(false);
   const [imageError, setImageError] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const infoRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
 
   // State untuk profile pengguna
@@ -144,7 +151,7 @@ export default function Navbar() {
     return () => window.removeEventListener("modulin_user_updated", handleCustomUpdate);
   }, []);
 
-  // Handle click outside profile dropdown
+  // Handle click outside profile dropdown & info popover
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -153,9 +160,25 @@ export default function Navbar() {
       ) {
         setIsProfileDropdownOpen(false);
       }
+      if (
+        infoRef.current &&
+        !infoRef.current.contains(event.target as Node)
+      ) {
+        setIsInfoOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsProfileDropdownOpen(false);
+        setIsInfoOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -218,15 +241,17 @@ export default function Navbar() {
     return parts[0].slice(0, 2).toUpperCase();
   };
 
-  const renderAvatar = (size: "sm" | "md" = "sm") => {
-    const dimensions = size === "sm" ? "w-8 h-8 text-xs" : "w-11 h-11 text-sm";
+  const renderAvatar = (size: "sm" | "md" = "sm", lightChrome = false) => {
+    const dimensions = size === "sm" ? "w-6 h-6 text-[10px]" : "w-9 h-9 text-[11px]";
 
     if (userProfile.image && !imageError) {
       return (
         <img
           src={userProfile.image}
           alt={userProfile.name}
-          className={`${size === "sm" ? "w-8 h-8" : "w-11 h-11"} rounded-full object-cover border border-white/30 shadow-sm shrink-0`}
+          className={`${size === "sm" ? "w-6 h-6" : "w-9 h-9"} rounded-full object-cover border ${
+            lightChrome ? "border-[#e2dbd0]" : "border-white/30"
+          } shrink-0`}
           onError={() => setImageError(true)}
         />
       );
@@ -234,7 +259,11 @@ export default function Navbar() {
 
     return (
       <div
-        className={`${dimensions} rounded-full bg-gradient-to-tr from-[#f59e0b] to-[#facc15] text-[#1a5c50] font-bold flex items-center justify-center shadow-inner shrink-0 tracking-wider`}
+        className={`${dimensions} rounded-full ${
+          lightChrome
+            ? "bg-[#e6f3f0] text-[#1f6358] border border-[#cde3dd]"
+            : "bg-[#2a7d6e] text-white border border-white/25"
+        } font-semibold flex items-center justify-center shrink-0`}
       >
         {getInitials(userProfile.name)}
       </div>
@@ -249,133 +278,272 @@ export default function Navbar() {
   ];
 
   const loggedInNavItems = [
-    { label: "Dashboard", href: "/dashboard" },
-    { label: "Buat Modul", href: "/create" },
-    ...(ENABLE_LKPD ? [{ label: "Buat LKPD", href: "/lkpd/create" }] : []),
-    { label: "Asesmen", href: "/assesmen/sumber" },
-    { label: "Riwayat", href: "/riwayat" },
+    { label: "Dashboard", href: "/dashboard", matchPrefix: "/dashboard" },
+    { label: "Buat Modul", href: "/create", matchPrefix: "/create" },
+    ...(ENABLE_LKPD ? [{ label: "LKPD", href: "/lkpd/create", matchPrefix: "/lkpd" }] : []),
+    { label: "Asesmen", href: "/assesmen/sumber", matchPrefix: "/assesmen" },
+    { label: "Riwayat", href: "/riwayat", matchPrefix: "/riwayat" },
   ];
 
   const currentNavItems = isLoggedIn ? loggedInNavItems : publicNavItems;
 
-  const checkIsActive = (href: string) => {
-    if (href === "/") {
+  const checkIsActive = (item: { href: string; matchPrefix?: string }) => {
+    if (item.href === "/") {
       return pathname === "/";
     }
-    return pathname?.startsWith(href);
+    if (item.matchPrefix) {
+      return pathname?.startsWith(item.matchPrefix);
+    }
+    return pathname?.startsWith(item.href);
   };
 
+  const isWorkspaceRoute = Boolean(
+    isLoggedIn ||
+      pathname?.startsWith("/dashboard") ||
+      pathname?.startsWith("/create") ||
+      pathname?.startsWith("/editor") ||
+      pathname?.startsWith("/riwayat") ||
+      pathname?.startsWith("/lkpd") ||
+      pathname?.startsWith("/assesmen")
+  );
+
   const isHeroPage =
-    !isLoggedIn &&
+    !isWorkspaceRoute &&
     (pathname === "/" || pathname === "/tentang" || pathname === "/fitur");
   const isSolid = !isHeroPage || isScrolled || isMobileMenuOpen;
+
+  const pageGuide = resolvePageInfoGuide(pathname);
+
+  const handleStartPageTour = () => {
+    setIsInfoOpen(false);
+    if (!pageGuide.tourPage) return;
+    window.dispatchEvent(
+      new CustomEvent(TOUR_EVENT_NAME, {
+        detail: { page: pageGuide.tourPage },
+      })
+    );
+  };
 
   return (
     <>
       <header
-        className={`fixed top-0 left-0 w-full z-50 transition-all duration-300 flex items-center print:hidden ${
-          isSolid
-            ? "h-[64px] bg-[#1a5c50] shadow-lg py-2"
-            : "h-[80px] bg-transparent py-4"
+        className={`fixed top-0 left-0 w-full z-50 flex items-center print:hidden transition-colors duration-150 ${
+          isWorkspaceRoute
+            ? "h-[48px] bg-[#faf8f4] border-b border-[#e2dbd0]"
+            : isSolid
+              ? "h-[60px] bg-[#1a5c50] border-b border-white/10"
+              : "h-[70px] bg-transparent"
         }`}
       >
-        <div className="max-w-7xl mx-auto w-full px-4 md:px-6 h-full flex items-center justify-between">
+        <div className="max-w-7xl mx-auto w-full px-4 md:px-6 h-full flex items-center justify-between gap-3">
           {/* Kiri: Logotype Modulin */}
           <Link
             href={isLoggedIn ? "/dashboard" : "/"}
-            className="flex items-center gap-2.5 transition-transform hover:scale-105 duration-200"
+            className="flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e] rounded-sm"
           >
             <Image
               src="/modulin-icon-only.png"
-              alt="Modulin Logo"
-              width={34}
-              height={34}
-              className="object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.7)] md:w-[38px] md:h-[38px]"
+              alt="Modulin"
+              width={22}
+              height={22}
+              className="h-[22px] w-auto object-contain"
             />
-            <span className="font-display font-bold text-[22px] md:text-[26px] text-white tracking-tight drop-shadow-md">
+            <span
+              className={`font-display font-bold text-[17.5px] md:text-[18.5px] tracking-tight ${
+                isWorkspaceRoute ? "text-[#1a1917]" : "text-white"
+              }`}
+            >
               Modulin
             </span>
           </Link>
 
           {/* Tengah: Menu Navigasi Desktop */}
-          <nav className="hidden md:flex items-center gap-8">
+          <nav
+            aria-label="Navigasi utama"
+            className={`hidden md:flex items-center ${
+              isWorkspaceRoute ? "gap-0.5" : "gap-6"
+            }`}
+          >
             {currentNavItems.map((item) => {
-              const active = checkIsActive(item.href);
+              const active = checkIsActive(item);
+              if (isWorkspaceRoute) {
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`px-2.5 py-1 rounded-sm text-[12px] transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e] ${
+                      active
+                        ? "bg-[#ece7dc] text-[#1a1917] font-semibold"
+                        : "text-[#5c5852] hover:text-[#1a1917] hover:bg-[#f2ede3] font-medium"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              }
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`relative text-[15px] drop-shadow-md transition-colors group ${
+                  className={`text-[14.5px] transition-colors duration-150 ${
                     active
-                      ? "text-white font-bold"
+                      ? "text-white font-semibold"
                       : "text-white/80 hover:text-white font-medium"
                   }`}
                 >
                   {item.label}
-                  <span
-                    className={`absolute -bottom-1 left-0 w-full h-[2px] bg-white rounded-full transition-transform origin-left duration-300 ${
-                      active ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"
-                    }`}
-                  ></span>
                 </Link>
               );
             })}
           </nav>
 
-          {/* Kanan: Profil/Dropdown jika Logged In, atau Tombol Masuk */}
-          <div className="flex items-center gap-3">
+          {/* Kanan: Ikon Info (i) + Profil/Dropdown jika Logged In, atau Tombol Masuk */}
+          <div className="flex items-center gap-2">
+            {isWorkspaceRoute && (
+              <div className="relative" ref={infoRef}>
+                <button
+                  type="button"
+                  data-tour="navbar-info-button"
+                  onClick={() => {
+                    setIsInfoOpen((prev) => !prev);
+                    setIsProfileDropdownOpen(false);
+                  }}
+                  aria-expanded={isInfoOpen}
+                  aria-haspopup="dialog"
+                  aria-label="Informasi halaman dan panduan tur"
+                  title="Informasi halaman & panduan"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-sm border transition-colors duration-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e] ${
+                    isInfoOpen
+                      ? "border-[#2a7d6e] bg-[#e6f3f0] text-[#1f6358]"
+                      : "border-[#e2dbd0] bg-white text-[#5c5852] hover:bg-[#f2ede3] hover:text-[#1a1917]"
+                  }`}
+                >
+                  <Info size={14} />
+                </button>
+
+                {isInfoOpen && (
+                  <div
+                    role="dialog"
+                    aria-label={pageGuide.title}
+                    className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-24px)] rounded-md border border-[#e2dbd0] bg-white p-4 shadow-lg z-50 text-[#1a1917]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[13.5px] font-semibold text-[#1a1917]">
+                          {pageGuide.title}
+                        </p>
+                        <p className="mt-0.5 text-[12px] leading-relaxed text-[#5c5852]">
+                          {pageGuide.summary}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsInfoOpen(false)}
+                        aria-label="Tutup informasi"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-[#7c776e] hover:bg-[#f2ede3] hover:text-[#1a1917] cursor-pointer"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+
+                    <ul className="mt-3 space-y-1.5 border-t border-[#ebe5db] pt-3 text-[12px] leading-relaxed text-[#444340]">
+                      {pageGuide.tips.map((tip, index) => (
+                        <li key={index} className="flex items-start gap-2">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#2a7d6e]" />
+                          <span>{tip}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {pageGuide.tourPage && (
+                      <div className="mt-3.5 border-t border-[#ebe5db] pt-3">
+                        <button
+                          type="button"
+                          onClick={handleStartPageTour}
+                          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-sm bg-[#2a7d6e] px-3 text-[12px] font-medium text-white hover:bg-[#1f6358] active:scale-[0.98] transition-colors duration-100 cursor-pointer"
+                        >
+                          <Compass size={14} />
+                          <span>Mulai Tur Interaktif</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {isLoggedIn ? (
               <div className="relative" ref={dropdownRef}>
                 <button
-                  onClick={() =>
-                    setIsProfileDropdownOpen(!isProfileDropdownOpen)
-                  }
-                  className="flex items-center gap-2.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-full pl-1.5 pr-3.5 py-1.5 transition-all duration-200 cursor-pointer shadow-md group max-w-[240px]"
+                  type="button"
+                  onClick={() => {
+                    setIsProfileDropdownOpen(!isProfileDropdownOpen);
+                    setIsInfoOpen(false);
+                  }}
+                  aria-expanded={isProfileDropdownOpen}
+                  aria-haspopup="menu"
+                  className={`flex items-center gap-1.5 rounded-sm pl-1 pr-2 py-0.5 transition-colors duration-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2a7d6e] max-w-[200px] ${
+                    isWorkspaceRoute
+                      ? "bg-white hover:bg-[#f2ede3] border border-[#e2dbd0] text-[#1a1917]"
+                      : "bg-white/10 hover:bg-white/20 border border-white/20 text-white"
+                  }`}
                 >
-                  {renderAvatar("sm")}
-                  <div className="hidden sm:flex flex-col text-left leading-none overflow-hidden">
-                    <span className="text-[13px] font-bold text-white tracking-tight truncate max-w-[130px]">
+                  {renderAvatar("sm", isWorkspaceRoute)}
+                  <div className="hidden sm:flex flex-col text-left leading-tight overflow-hidden">
+                    <span
+                      className={`text-[11.5px] font-semibold truncate max-w-[112px] ${
+                        isWorkspaceRoute ? "text-[#1a1917]" : "text-white"
+                      }`}
+                    >
                       {userProfile.name}
                     </span>
-                    <span className="text-[10px] text-white/75 font-medium mt-0.5 truncate max-w-[130px]">
+                    <span
+                      className={`text-[9.5px] truncate max-w-[112px] ${
+                        isWorkspaceRoute ? "text-[#6b6862]" : "text-white/75"
+                      }`}
+                    >
                       {userProfile.role}
                     </span>
                   </div>
                   <ChevronDown
-                    size={15}
-                    className={`text-white/80 transition-transform duration-200 shrink-0 ${
-                      isProfileDropdownOpen ? "rotate-180" : ""
-                    }`}
+                    size={12}
+                    className={`shrink-0 transition-transform duration-150 ${
+                      isWorkspaceRoute ? "text-[#6b6862]" : "text-white/80"
+                    } ${isProfileDropdownOpen ? "rotate-180" : ""}`}
                   />
                 </button>
 
-                {/* Profile Dropdown Menu */}
+                {/* Profile Dropdown Menu — datar, bersih, kontras terang */}
                 {isProfileDropdownOpen && (
-                  <div className="absolute right-0 mt-2.5 w-72 bg-[#1c1b18] border border-[#383531] rounded-2xl shadow-2xl py-2 z-50 animate-fade-in text-white divide-y divide-[#383531]">
-                    {/* Header Profil Dropdown */}
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-72 bg-white border border-[#e2dbd0] rounded-md shadow-lg py-1.5 z-50 text-[#1a1917] divide-y divide-[#ebe5db]"
+                  >
                     <div className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        {renderAvatar("md")}
+                        {renderAvatar("md", true)}
                         <div className="overflow-hidden flex-1">
-                          <p className="text-sm font-bold text-white truncate">
+                          <p className="text-[13px] font-semibold text-[#1a1917] truncate">
                             {userProfile.name}
                           </p>
-                          <p className="text-xs text-[#a09b93] truncate">
-                            {userProfile.email}
-                          </p>
-                          <span className="inline-block mt-1 text-[10px] px-2 py-0.5 rounded-full bg-[#2a7d6e]/30 text-[#4ade80] border border-[#2a7d6e]/50 font-medium">
+                          {userProfile.email && (
+                            <p className="text-[11.5px] text-[#6b6862] truncate">
+                              {userProfile.email}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-[#2a7d6e] font-medium mt-0.5 truncate">
                             {userProfile.role}
-                          </span>
+                          </p>
                         </div>
                       </div>
 
-                      {/* Tombol Edit Nama & Profil */}
                       <button
+                        type="button"
                         onClick={openEditModal}
-                        className="mt-3 w-full flex items-center justify-center gap-1.5 text-xs py-1.5 px-3 bg-white/10 hover:bg-white/15 text-[#e2dbd0] hover:text-white rounded-lg border border-white/15 transition-all cursor-pointer"
+                        className="mt-3 w-full flex items-center justify-center gap-1.5 text-[12px] font-medium py-1.5 px-3 bg-[#faf8f4] hover:bg-[#f2ede3] text-[#1a1917] rounded-sm border border-[#e2dbd0] transition-colors duration-100 cursor-pointer"
                       >
-                        <Edit3 size={13} className="text-[#facc15]" />
-                        <span>Edit Nama & Gelar</span>
+                        <Edit3 size={13} className="text-[#5c5852]" />
+                        <span>Ubah Nama &amp; Gelar</span>
                       </button>
                     </div>
 
@@ -383,34 +551,29 @@ export default function Navbar() {
                       <Link
                         href="/dashboard"
                         onClick={() => setIsProfileDropdownOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-medium text-[#e2dbd0] hover:bg-[#2a7d6e] hover:text-white transition-colors"
+                        className="flex items-center gap-2.5 px-4 py-2 text-[12.5px] font-medium text-[#2a2926] hover:bg-[#f5f0e6] transition-colors duration-100"
                       >
-                        <LayoutDashboard
-                          size={15}
-                          className="text-[#2a7d6e] group-hover:text-white"
-                        />
-                        <span>Dashboard Utama</span>
+                        <LayoutDashboard size={14} className="text-[#6b6862]" />
+                        <span>Dashboard</span>
                       </Link>
                       <Link
                         href="/create"
                         onClick={() => setIsProfileDropdownOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-medium text-[#e2dbd0] hover:bg-[#2a7d6e] hover:text-white transition-colors"
+                        className="flex items-center gap-2.5 px-4 py-2 text-[12.5px] font-medium text-[#2a2926] hover:bg-[#f5f0e6] transition-colors duration-100"
                       >
-                        <PlusCircle
-                          size={15}
-                          className="text-[#2a7d6e] group-hover:text-white"
-                        />
+                        <PlusCircle size={14} className="text-[#6b6862]" />
                         <span>Buat Modul Baru</span>
                       </Link>
                     </div>
 
                     <div className="py-1">
                       <button
+                        type="button"
                         onClick={handleLogout}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-red-400 hover:bg-red-500/20 hover:text-red-300 transition-colors cursor-pointer text-left"
+                        className="w-full flex items-center gap-2.5 px-4 py-2 text-[12.5px] font-medium text-[#b44332] hover:bg-[#fff5f3] transition-colors duration-100 cursor-pointer text-left"
                       >
-                        <LogOut size={15} />
-                        <span>Keluar / Logout</span>
+                        <LogOut size={14} />
+                        <span>Keluar</span>
                       </button>
                     </div>
                   </div>
@@ -419,7 +582,11 @@ export default function Navbar() {
             ) : (
               <Link
                 href="/login"
-                className="hidden md:inline-flex h-10 bg-[#ef4444] text-white text-sm font-bold rounded-full px-6 hover:bg-[#dc2626] transition-all duration-200 items-center justify-center cursor-pointer shadow-lg hover:shadow-red-500/25 hover:scale-[1.02]"
+                className={`hidden md:inline-flex h-8 text-[13px] font-semibold rounded-sm px-3.5 transition-colors duration-150 items-center justify-center cursor-pointer ${
+                  isWorkspaceRoute
+                    ? "bg-[#2a7d6e] text-white hover:bg-[#1f6358]"
+                    : "bg-[#ef4444] text-white hover:bg-[#dc2626]"
+                }`}
               >
                 Masuk
               </Link>
@@ -427,73 +594,118 @@ export default function Navbar() {
 
             {/* Hamburger Mobile */}
             <button
-              className="md:hidden text-white p-2"
+              type="button"
+              className={`md:hidden p-1.5 rounded-sm cursor-pointer ${
+                isWorkspaceRoute
+                  ? "text-[#1a1917] hover:bg-[#ece7dc]"
+                  : "text-white hover:bg-white/10"
+              }`}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              aria-label="Toggle Menu"
+              aria-label="Buka menu navigasi"
             >
-              {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
+              {isMobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
           </div>
         </div>
 
         {/* Menu Navigasi Mobile Overlay */}
         {isMobileMenuOpen && (
-          <div className="absolute top-[64px] left-0 w-full bg-[#1a5c50] shadow-xl md:hidden border-t border-white/10 flex flex-col py-4 px-6 gap-3 animate-fade-in">
+          <div
+            className={`absolute left-0 w-full md:hidden border-b flex flex-col py-3 px-4 gap-1 ${
+              isWorkspaceRoute
+                ? "top-[48px] bg-[#faf8f4] border-[#e2dbd0] shadow-md"
+                : "top-[60px] bg-[#1a5c50] border-white/10 shadow-lg"
+            }`}
+          >
             {currentNavItems.map((item) => {
-              const active = checkIsActive(item.href);
+              const active = checkIsActive(item);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={() => setIsMobileMenuOpen(false)}
-                  className={`py-2.5 px-3 rounded-lg text-[16px] border-b border-white/10 transition-all flex items-center justify-between ${
-                    active
-                      ? "text-white font-bold bg-white/15 shadow-inner"
-                      : "text-white/90 hover:text-white font-medium hover:bg-white/5"
+                  className={`py-2.5 px-3 rounded-md text-[14.5px] transition-colors ${
+                    isWorkspaceRoute
+                      ? active
+                        ? "bg-[#ece7dc] text-[#1a1917] font-semibold"
+                        : "text-[#444340] hover:bg-[#f2ede3] font-medium"
+                      : active
+                        ? "bg-white/15 text-white font-semibold"
+                        : "text-white/90 hover:bg-white/10 font-medium"
                   }`}
                 >
-                  <span>{item.label}</span>
+                  {item.label}
                 </Link>
               );
             })}
 
             {isLoggedIn ? (
-              <div className="pt-2 border-t border-white/20 flex flex-col gap-2">
-                <div className="flex items-center justify-between px-3 py-2 bg-white/10 rounded-lg">
-                  <div className="flex items-center gap-3 overflow-hidden">
-                    {renderAvatar("sm")}
-                    <div className="text-xs text-white overflow-hidden">
-                      <p className="font-bold truncate">{userProfile.name}</p>
-                      <p className="text-white/70 truncate">{userProfile.email}</p>
+              <div
+                className={`mt-2 pt-3 border-t flex flex-col gap-2 ${
+                  isWorkspaceRoute ? "border-[#e2dbd0]" : "border-white/15"
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between px-3 py-2 rounded-md ${
+                    isWorkspaceRoute
+                      ? "bg-white border border-[#e2dbd0]"
+                      : "bg-white/10"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 overflow-hidden">
+                    {renderAvatar("sm", isWorkspaceRoute)}
+                    <div
+                      className={`text-xs overflow-hidden ${
+                        isWorkspaceRoute ? "text-[#1a1917]" : "text-white"
+                      }`}
+                    >
+                      <p className="font-semibold truncate">{userProfile.name}</p>
+                      <p
+                        className={`truncate ${
+                          isWorkspaceRoute ? "text-[#6b6862]" : "text-white/75"
+                        }`}
+                      >
+                        {userProfile.email}
+                      </p>
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => {
                       setIsMobileMenuOpen(false);
                       openEditModal();
                     }}
-                    className="p-1.5 bg-white/15 hover:bg-white/25 rounded-md text-white shrink-0 ml-2"
-                    title="Edit Nama"
+                    className={`p-1.5 rounded-md shrink-0 ml-2 cursor-pointer ${
+                      isWorkspaceRoute
+                        ? "text-[#5c5852] hover:bg-[#f2ede3]"
+                        : "bg-white/15 hover:bg-white/25 text-white"
+                    }`}
+                    aria-label="Ubah nama profil"
                   >
                     <Edit3 size={14} />
                   </button>
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     setIsMobileMenuOpen(false);
                     handleLogout();
                   }}
-                  className="h-10 bg-red-600/90 text-white text-sm font-bold rounded-full mt-1 flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                  className={`h-10 text-sm font-medium rounded-md flex items-center justify-center gap-2 cursor-pointer ${
+                    isWorkspaceRoute
+                      ? "border border-[#e6c4be] bg-[#fff5f3] text-[#b44332] hover:bg-[#fdebe8]"
+                      : "bg-red-600/90 text-white"
+                  }`}
                 >
-                  <LogOut size={16} />
-                  <span>Keluar / Logout</span>
+                  <LogOut size={15} />
+                  <span>Keluar</span>
                 </button>
               </div>
             ) : (
               <Link
                 href="/login"
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="h-10 bg-[#ef4444] text-white text-sm font-bold rounded-full mt-2 flex items-center justify-center shadow-md"
+                className="h-10 bg-[#2a7d6e] text-white text-sm font-semibold rounded-md mt-2 flex items-center justify-center"
               >
                 Masuk
               </Link>
@@ -504,77 +716,97 @@ export default function Navbar() {
 
       {/* Modal Dialog Edit Nama & Gelar Pengajar */}
       {isEditModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-[#faf8f4] w-full max-w-md rounded-2xl shadow-2xl border border-[#e2dbd0] overflow-hidden">
-            <div className="bg-[#1a5c50] text-white p-5 flex items-center justify-between">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#1a1917]/40">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-profile-heading"
+            className="bg-white w-full max-w-md rounded-md shadow-lg border border-[#e2dbd0] overflow-hidden"
+          >
+            <div className="bg-[#faf8f4] border-b border-[#e2dbd0] px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-white/10 rounded-xl">
-                  <User size={18} className="text-[#facc15]" />
-                </div>
+                <User size={16} className="text-[#2a7d6e]" />
                 <div>
-                  <h3 className="font-bold text-base">Edit Profil Pengajar</h3>
-                  <p className="text-xs text-white/80">Sesuaikan nama resmi & gelar Anda</p>
+                  <h3
+                    id="edit-profile-heading"
+                    className="font-sans font-semibold text-[14px] text-[#1a1917]"
+                  >
+                    Profil Pengajar
+                  </h3>
+                  <p className="text-[11.5px] text-[#6b6862]">
+                    Nama resmi dan gelar untuk dokumen perangkat ajar
+                  </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setIsEditModalOpen(false)}
-                className="text-white/70 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
+                aria-label="Tutup dialog profil"
+                className="text-[#6b6862] hover:text-[#1a1917] p-1 rounded-sm hover:bg-[#ece7dc] transition-colors cursor-pointer"
               >
-                <X size={20} />
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveProfile} className="p-6 space-y-4">
+            <form onSubmit={handleSaveProfile} className="p-5 space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-[#1a1917] uppercase tracking-wider mb-1.5">
-                  Nama Lengkap & Gelar Akademik
+                <label
+                  htmlFor="edit-profile-name"
+                  className="block text-[12.5px] font-medium text-[#1a1917] mb-1.5"
+                >
+                  Nama lengkap dan gelar akademik
                 </label>
                 <input
+                  id="edit-profile-name"
                   type="text"
                   required
                   value={editNameInput}
                   onChange={(e) => setEditNameInput(e.target.value)}
                   placeholder="Contoh: Muhammad Zakaria, S.Pd., M.Pd."
-                  className="w-full h-11 px-3.5 bg-white border border-[#d6cfc4] rounded-xl text-sm text-[#1a1917] focus:outline-none focus:ring-2 focus:ring-[#2a7d6e] focus:border-transparent transition-all"
+                  className="w-full h-9 px-3 bg-[#faf8f4] border border-[#d6cfc4] rounded-sm text-[13.5px] text-[#1a1917] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2a7d6e]/25 focus:border-[#2a7d6e]"
                 />
                 <p className="text-[11px] text-[#6b6862] mt-1">
-                  Nama ini akan otomatis digunakan pada identitas modul ajar dan lembar pengesahan.
+                  Otomatis dipakai pada identitas modul ajar dan lembar pengesahan.
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#1a1917] uppercase tracking-wider mb-1.5">
-                  Peran / Mata Pelajaran yang Diampu
+                <label
+                  htmlFor="edit-profile-role"
+                  className="block text-[12.5px] font-medium text-[#1a1917] mb-1.5"
+                >
+                  Peran atau mata pelajaran
                 </label>
                 <input
+                  id="edit-profile-role"
                   type="text"
                   value={editRoleInput}
                   onChange={(e) => setEditRoleInput(e.target.value)}
                   placeholder="Contoh: Guru Pengajar / Guru IPA SMP"
-                  className="w-full h-11 px-3.5 bg-white border border-[#d6cfc4] rounded-xl text-sm text-[#1a1917] focus:outline-none focus:ring-2 focus:ring-[#2a7d6e] focus:border-transparent transition-all"
+                  className="w-full h-9 px-3 bg-[#faf8f4] border border-[#d6cfc4] rounded-sm text-[13.5px] text-[#1a1917] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2a7d6e]/25 focus:border-[#2a7d6e]"
                 />
               </div>
 
-              <div className="pt-3 flex items-center justify-end gap-2.5">
+              <div className="pt-1.5 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 h-10 text-xs font-medium text-[#6b6862] hover:text-[#1a1917] hover:bg-[#ede7dc] rounded-xl transition-colors cursor-pointer"
+                  className="px-3 h-8 text-[12.5px] font-medium text-[#5c5852] hover:text-[#1a1917] hover:bg-[#f2ede3] rounded-sm transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saveSuccess}
-                  className="px-5 h-10 bg-[#2a7d6e] hover:bg-[#1f6358] text-white text-xs font-bold rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-1.5 cursor-pointer disabled:opacity-80"
+                  className="px-3.5 h-8 bg-[#2a7d6e] hover:bg-[#1f6358] active:scale-[0.98] text-white text-[12.5px] font-medium rounded-sm transition-all duration-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-80"
                 >
                   {saveSuccess ? (
                     <>
                       <Check size={14} />
-                      <span>Tersimpan!</span>
+                      <span>Tersimpan</span>
                     </>
                   ) : (
-                    <span>Simpan Perubahan</span>
+                    <span>Simpan</span>
                   )}
                 </button>
               </div>

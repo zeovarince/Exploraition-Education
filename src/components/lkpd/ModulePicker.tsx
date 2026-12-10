@@ -48,7 +48,7 @@ export default function ModulePicker({
   }, [records, query]);
 
   return (
-    <div className="mt-5 rounded-xl border border-[#e2dbd0] bg-[#faf8f4] p-5">
+    <div className="mt-4 rounded-md border border-[#e2dbd0] bg-[#faf8f4] p-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="font-display text-[18px] font-semibold text-[#1a1917]">
@@ -70,7 +70,7 @@ export default function ModulePicker({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Cari mapel, kelas, atau materi"
-              className="w-full h-9 pl-9 pr-3 bg-white border border-[#e2dbd0] rounded-md text-[13px] text-[#1a1917] focus-visible:outline-none focus-visible:border-[#2a7d6e] focus-visible:ring-2 focus-visible:ring-[#2a7d6e]/20"
+              className="w-full h-8 pl-8 pr-2.5 bg-white border border-[#e2dbd0] rounded-sm text-[12.5px] text-[#1a1917] focus-visible:outline-none focus-visible:border-[#2a7d6e] focus-visible:ring-2 focus-visible:ring-[#2a7d6e]/20"
               aria-label="Cari modul ajar"
             />
           </div>
@@ -78,7 +78,7 @@ export default function ModulePicker({
       </div>
 
       {records.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[#e2dbd0] bg-white p-8 text-center flex flex-col items-center">
+        <div className="rounded-md border border-dashed border-[#e2dbd0] bg-white p-6 text-center flex flex-col items-center">
           <FileText size={32} className="text-[#a09b93] mb-3" />
           <p className="text-[14px] font-medium text-[#1a1917] mb-1">
             Belum ada modul ajar tersimpan.
@@ -88,7 +88,7 @@ export default function ModulePicker({
           </p>
           <Link
             href="/create"
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-md bg-[#2a7d6e] text-white text-[13px] font-medium hover:bg-[#1f6358] transition-colors"
+            className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-sm bg-[#2a7d6e] text-white text-[12.5px] font-medium hover:bg-[#1f6358] transition-colors"
           >
             <BookOpen size={15} />
             Buat Modul Dulu
@@ -111,7 +111,7 @@ export default function ModulePicker({
                   type="button"
                   onClick={() => onSelect(record)}
                   aria-pressed={selected}
-                  className={`w-full text-left rounded-lg border p-4 transition-all cursor-pointer ${
+                  className={`w-full text-left rounded-md border p-3.5 transition-all cursor-pointer ${
                     selected
                       ? "border-[#2a7d6e] bg-[#e6f3f0] ring-1 ring-[#2a7d6e]"
                       : "border-[#e2dbd0] bg-white hover:border-[#b8c9c5] hover:bg-[#f5f0e6]"

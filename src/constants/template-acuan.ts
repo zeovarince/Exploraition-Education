@@ -120,17 +120,30 @@ export const TEMPLATE_ACUAN_10_KOMPONEN: TemplateSectionDef[] = [
  */
 export function buildTemplateAcuanAIPrompt(data: {
   namaGuru: string;
+  nipGuru?: string;
   instansi: string;
   mataPelajaran: string;
   jenjang: string;
   kelas: string;
   fase: string;
+  semester?: string;
   bab: string;
   topik?: string;
   modelPembelajaran: string;
   alokasiWaktu?: string;
+  namaKepalaSekolah?: string;
+  nipKepalaSekolah?: string;
+  kotaPengesahan?: string;
+  catatanKonteks?: string;
 }): string {
   const isFondasi = data.jenjang.toLowerCase().includes("paud") || data.fase.toLowerCase().includes("fondasi");
+
+  const extraLines = [
+    data.semester ? `- Semester: ${data.semester}` : "",
+    data.catatanKonteks ? `- Catatan Konteks Kelas / Fokus Materi: ${data.catatanKonteks}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   return `Kamu adalah asisten ahli penyusunan Modul Ajar Kurikulum Merdeka di Indonesia.
 Tugasmu adalah menyusun draf MODUL AJAR LENGKAP yang WAJIB MENGIKUTI FORMAT TEMPLATE ACUAN RESMI (Tabel 10 Bagian + Lembar Pengesahan).
@@ -143,25 +156,29 @@ INFORMASI MODUL:
 - Fase: ${isFondasi ? "Fase Fondasi (PAUD/TK)" : `Fase ${data.fase}`}
 - Bab / Materi: ${data.bab} ${data.topik ? `(Topik: ${data.topik})` : ""}
 - Model Pembelajaran: ${data.modelPembelajaran}
-- Alokasi Waktu: ${data.alokasiWaktu || "2 x 45 menit (1 Pertemuan)"}
+- Alokasi Waktu: ${data.alokasiWaktu || "2 x 45 menit (1 Pertemuan)"}${extraLines ? `\n${extraLines}` : ""}
 
 ATURAN STRUKTUR WAJIB (10 BAGIAN):
-1. **Informasi Umum Perangkat Ajar**: Cantumkan identitas penyusun, instansi, tahun ajaran, jenjang, kelas, dan alokasi waktu.
-2. **Tujuan Pembelajaran**: Tuliskan teks Capaian Pembelajaran (CP) resmi ${isFondasi ? '(gunakan istilah "Capaian Perkembangan")' : ""}, elemen CP, Tujuan Pembelajaran (3 aspek: pengetahuan, keterampilan, sikap), 4-6 pertanyaan pemantik (Essential Questions), dan lingkungan belajar.
-3. **Profil Pelajar Pancasila**: Tuliskan 2-4 dimensi P3 yang relevan dan bagaimana kaitannya dengan materi.
-4. **Materi Ajar, Alat, dan Bahan**: Rincian materi ajar, sumber belajar (rujukan buku resmi Kemendikbudristek), serta sarana prasarana/fasilitas lengkap.
-5. **Model Pembelajaran**: Cantumkan model "${data.modelPembelajaran}" beserta metode pembelajaran (tanya jawab, diskusi, eksplorasi, presentasi).
-6. **Urutan Kegiatan Pembelajaran**:
-   - **Pendahuluan** (Salam pembuka, doa, apersepsi mengaitkan materi, tujuan)
-   - **Inti** (Wajib mengikuti langkah/sintaks resmi dari model "${data.modelPembelajaran}")
-   - **Penutup** (Simpulan poin penting, refleksi, doa penutup)
-7. **Asesmen**: Target penilaian (individu & kelompok), jenis asesmen (formatif/sumatif/performa), instrumen dan rubrik penilaian kualitatif/kuantitatif.
-8. **Refleksi Guru dan Siswa**: Tuliskan 4 pertanyaan refleksi guru dan 5 pertanyaan refleksi siswa.
-9. **Daftar Pustaka**: Sumber buku resmi Kemendikbudristek BSKAP dan referensi relevan.
-10. **Pengayaan dan Remedial**: Kegiatan konkret pengayaan untuk murid yang tuntas dan remedial untuk murid yang butuh perbaikan.
+1. Informasi Umum Perangkat Ajar: Cantumkan identitas penyusun, instansi, tahun ajaran${data.semester ? ", semester" : ""}, jenjang, kelas, dan alokasi waktu.
+2. Tujuan Pembelajaran: Tuliskan teks Capaian Pembelajaran (CP) resmi ${isFondasi ? '(gunakan istilah "Capaian Perkembangan")' : ""}, elemen CP, Tujuan Pembelajaran (3 aspek: pengetahuan, keterampilan, sikap), 4-6 pertanyaan pemantik (Essential Questions), dan lingkungan belajar.
+3. Profil Pelajar Pancasila: Tuliskan 2-4 dimensi P3 yang relevan dan bagaimana kaitannya dengan materi.
+4. Materi Ajar, Alat, dan Bahan: Rincian materi ajar, sumber belajar (rujukan buku resmi Kemendikbudristek), serta sarana prasarana/fasilitas lengkap${data.catatanKonteks ? " yang realistis sesuai catatan konteks kelas guru" : ""}.
+5. Model Pembelajaran: Cantumkan model "${data.modelPembelajaran}" beserta metode pembelajaran (tanya jawab, diskusi, eksplorasi, presentasi).
+6. Urutan Kegiatan Pembelajaran:
+   - Pendahuluan (Salam pembuka, doa, apersepsi mengaitkan materi, tujuan)
+   - Inti (Wajib mengikuti langkah/sintaks resmi dari model "${data.modelPembelajaran}")
+   - Penutup (Simpulan poin penting, refleksi, doa penutup)
+7. Asesmen: Target penilaian (individu & kelompok), jenis asesmen (formatif/sumatif/performa), instrumen dan rubrik penilaian kualitatif/kuantitatif.
+8. Refleksi Guru dan Siswa: Tuliskan 4 pertanyaan refleksi guru dan 5 pertanyaan refleksi siswa.
+9. Daftar Pustaka: Sumber buku resmi Kemendikbudristek BSKAP dan referensi relevan.
+10. Pengayaan dan Remedial: Kegiatan konkret pengayaan untuk murid yang tuntas dan remedial untuk murid yang butuh perbaikan.
+
+ATURAN FORMAT TEKS:
+- Tulis seluruh isi sebagai teks biasa yang siap cetak. Jangan memakai simbol Markdown (seperti **, *, _, #, backtick, atau awalan bullet - ) di dalam teks jawaban.
+- Jangan mengarang angka NIP fiktif. Gunakan data pengesahan yang diberikan atau tanda "-" bila tidak diisi.
 
 LEMBAR PENGESAHAN:
 Di bagian akhir dokumen, sertakan lembar pengesahan:
-- Kiri: Mengetahui, Kepala Sekolah ${data.instansi}
-- Kanan: Guru Mata Pelajaran (${data.namaGuru})`;
+- Kiri: Mengetahui, Kepala Sekolah ${data.instansi} (${data.namaKepalaSekolah || "Kepala Sekolah"}, NIP: ${data.nipKepalaSekolah || "-"})
+- Kanan: ${data.kotaPengesahan ? `${data.kotaPengesahan}, ` : ""}Guru Mata Pelajaran (${data.namaGuru}, NIP: ${data.nipGuru || "-"})`;
 }

@@ -138,7 +138,7 @@ export default function StepGenerate({
       <WizardStepper step={3} />
 
       {error ? (
-        <div className="bg-[#faf8f4] rounded-xl p-8 sm:p-10 border border-[#e2dbd0] w-full max-w-xl shadow-sm text-center">
+        <div className="bg-[#faf8f4] rounded-md p-6 sm:p-8 border border-[#e2dbd0] w-full max-w-xl text-center">
           <div className="w-12 h-12 rounded-full bg-[#fef2f0] border border-[#c4503d]/20 grid place-items-center mx-auto mb-5">
             <AlertTriangle size={22} className="text-[#c4503d]" />
           </div>
@@ -168,39 +168,31 @@ export default function StepGenerate({
           </div>
         </div>
       ) : (
-        <div className="bg-[#f0ebe0] rounded-xl p-8 sm:p-10 border border-[#e2dbd0] w-full max-w-xl shadow-sm text-center">
-          <div className="flex justify-center gap-2 mb-7">
-            {[0, 1, 2].map((index) => (
-              <div
-                key={index}
-                className="w-3 h-3 bg-[#2a7d6e] rounded-full animate-bounce"
-                style={{ animationDelay: `${index * 0.15}s` }}
-              />
-            ))}
+        <div className="bg-white rounded-md p-6 sm:p-8 border border-[#e2dbd0] w-full max-w-xl text-center">
+          <div className="flex justify-center mb-6">
+            <Loader2 size={24} className="animate-spin text-[#2a7d6e]" />
           </div>
 
-          <h2 className="font-display text-[26px] sm:text-[28px] font-semibold text-[#1a1917] mb-3 tracking-[-0.5px]">
-            Modulin sedang menyusun LKPD
+          <h2 className="font-display text-[26px] font-semibold text-[#1a1917] mb-2 tracking-tight">
+            Menyusun draf LKPD
           </h2>
-          <p className="text-[#2a7d6e] font-medium text-[15px] mb-2">
+          <p className="text-[#2a7d6e] font-medium text-[14.5px] mb-2">
             {getGenerateStatus(elapsed)}
           </p>
           <p className="text-[#6b6862] text-[13px]">{ringkasan}</p>
 
-          <p className="mt-5 text-[12px] text-[#908c84] flex items-center justify-center gap-1.5">
-            <Loader2 size={13} className="animate-spin" />
+          <p className="mt-4 text-[12px] text-[#8a847a] tabular-nums">
             {running ? `${seconds} detik berjalan` : "Menyelesaikan..."}
           </p>
 
-          <div className="mt-7 pt-6 border-t border-[#e2dbd0] flex flex-col sm:flex-row items-center justify-between gap-3">
-            <p className="text-[12px] text-[#908c84] text-left">
-              Jangan tutup halaman ini. Proses biasanya selesai dalam 30-75
-              detik.
+          <div className="mt-7 pt-5 border-t border-[#ebe5db] flex flex-col sm:flex-row items-center justify-between gap-3">
+            <p className="text-[12px] text-[#7c776e] text-left">
+              Jangan tutup halaman ini. Proses biasanya selesai dalam 30-75 detik.
             </p>
             <button
               type="button"
               onClick={handleCancel}
-              className="h-9 px-4 rounded-md border border-[#e2dbd0] bg-[#faf8f4] text-[#6b6862] text-[12px] font-medium hover:text-[#1a1917] hover:border-[#b8c9c5] transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="h-9 px-3.5 rounded-md border border-[#e2dbd0] bg-[#faf8f4] text-[#5c5852] text-[12px] font-medium hover:text-[#1a1917] hover:border-[#b8c9c5] active:scale-[0.97] transition-colors duration-100 flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <X size={14} />
               Batalkan

@@ -13,8 +13,8 @@ import {
   FileText,
   Loader2,
   PenSquare,
+  Plus,
   Printer,
-  Sparkles,
 } from "lucide-react";
 import type { ModuleRecord, StructuredLkpdData } from "@/types/lkpd";
 import { ENABLE_LKPD } from "@/constants/features";
@@ -368,7 +368,7 @@ export default function EditorClient() {
   if (!ENABLE_LKPD) {
     return (
       <div className="max-w-xl mx-auto px-4 py-[80px]">
-        <div className="rounded-xl border border-[#e2dbd0] bg-[#faf8f4] p-6 text-[14px] text-[#444340]">
+        <div className="rounded-md border border-[#e2dbd0] bg-[#faf8f4] p-5 text-[13.5px] text-[#444340]">
           Fitur LKPD belum diaktifkan. Setel{" "}
           <code>NEXT_PUBLIC_ENABLE_LKPD=true</code> untuk membukanya.
         </div>
@@ -397,9 +397,9 @@ export default function EditorClient() {
           </div>
           <Link
             href="/lkpd/create"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#2a7d6e] px-4 text-[12px] font-medium text-white hover:bg-[#1f6358]"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-[#2a7d6e] px-3.5 text-[13px] font-medium text-white hover:bg-[#1f6358] active:scale-[0.97] transition-colors duration-100"
           >
-            <Sparkles size={14} />
+            <Plus size={14} />
             Buat LKPD Baru
           </Link>
         </div>
@@ -546,7 +546,7 @@ export default function EditorClient() {
             href="/lkpd/create"
             className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#2a7d6e] hover:underline"
           >
-            <Sparkles size={14} />
+            <Plus size={14} />
             Buat LKPD Baru
           </Link>
         </div>
@@ -564,7 +564,7 @@ export default function EditorClient() {
       {/* Tab mobile */}
       <div className="no-print lg:hidden mb-4">
         <div
-          className="inline-flex rounded-lg border border-[#e2dbd0] bg-[#f0ebe0] p-1"
+          className="inline-flex rounded-sm border border-[#e2dbd0] bg-[#f0ebe0] p-0.5"
           role="tablist"
           aria-label="Tampilan editor"
         >
@@ -627,7 +627,7 @@ export default function EditorClient() {
           } lg:block`}
         >
           <div className="lg:sticky lg:top-[80px]">
-            <div className="rounded-xl border border-[#e2dbd0] bg-[#e8e1d3] p-3 sm:p-4 shadow-sm lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto print:border-0 print:bg-white print:p-0 print:shadow-none print:max-h-none print:overflow-visible">
+            <div className="rounded-md border border-[#e2dbd0] bg-[#e8e1d3] p-3 sm:p-4 lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto print:border-0 print:bg-white print:p-0 print:shadow-none print:max-h-none print:overflow-visible">
               <div className="mx-auto max-w-[210mm] bg-white shadow-sm print:max-w-none print:shadow-none">
                 <LkpdPreview data={data} />
               </div>

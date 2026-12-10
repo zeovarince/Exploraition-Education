@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -478,7 +478,7 @@ function LiterasiTab({
           <input
             value={pojok.hook ?? ""}
             onChange={(event) => patch({ hook: event.target.value })}
-            placeholder="📖 TAHUKAH KAMU?"
+            placeholder="TAHUKAH KAMU?"
             className={inputClass}
           />
         </Field>
@@ -509,7 +509,7 @@ function LiterasiTab({
           {contoh.map((item, index) => (
             <div
               key={index}
-              className="rounded-lg border border-[#e2dbd0] bg-white p-3 space-y-2"
+              className="rounded-md border border-[#e2dbd0] bg-white p-3 space-y-2"
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-[#6b6862]">
@@ -567,7 +567,7 @@ function LiterasiTab({
           {istilah.map((item, index) => (
             <div
               key={index}
-              className="rounded-lg border border-[#e2dbd0] bg-white p-3 space-y-2"
+              className="rounded-md border border-[#e2dbd0] bg-white p-3 space-y-2"
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-[#6b6862]">
@@ -662,7 +662,7 @@ function PertanyaanEditor({
         {pertanyaan.map((item, index) => (
           <div
             key={index}
-            className="rounded-lg border border-[#e2dbd0] bg-white p-3 space-y-2"
+            className="rounded-md border border-[#e2dbd0] bg-white p-3 space-y-2"
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold text-[#6b6862]">
@@ -784,7 +784,7 @@ function AktivitasTab({
         return (
           <div
             key={item.id || index}
-            className="rounded-xl border border-[#e2dbd0] bg-[#faf8f4] p-4 space-y-3"
+            className="rounded-md border border-[#e2dbd0] bg-[#faf8f4] p-4 space-y-3"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-[#2a7d6e]">
@@ -853,7 +853,7 @@ function AktivitasTab({
               />
             </Field>
 
-            <div className="rounded-lg border border-[#e2dbd0] bg-white p-3">
+            <div className="rounded-md border border-[#e2dbd0] bg-white p-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[12px] font-medium text-[#1a1917]">
                   Stimulus / Bacaan
@@ -920,7 +920,7 @@ function AktivitasTab({
               onChange={(next) => patchAt(index, next)}
             />
 
-            <div className="rounded-lg border border-[#e2dbd0] bg-white p-3">
+            <div className="rounded-md border border-[#e2dbd0] bg-white p-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[12px] font-medium text-[#1a1917]">
                   Tabel
@@ -1055,7 +1055,7 @@ function AktivitasTab({
               )}
             </div>
 
-            <div className="rounded-lg border border-[#e2dbd0] bg-white p-3 space-y-3">
+            <div className="rounded-md border border-[#e2dbd0] bg-white p-3 space-y-3">
               <div>
                 <span className="text-[12px] font-medium text-[#1a1917]">
                   Alat dan Bahan
@@ -1198,7 +1198,7 @@ function RubrikTab({
           }
           min={2}
           max={3}
-          placeholder="😊 Paham / Mampu"
+          placeholder="Paham / Mampu"
           addLabel="Tambah skala"
         />
       </div>
@@ -1232,7 +1232,7 @@ function RubrikTab({
         {aspek.map((item, index) => (
           <div
             key={index}
-            className="rounded-xl border border-[#e2dbd0] bg-[#faf8f4] p-4 space-y-2"
+            className="rounded-md border border-[#e2dbd0] bg-[#faf8f4] p-4 space-y-2"
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-[#2a7d6e]">
@@ -1338,7 +1338,7 @@ export default function LkpdEditorPanel({
   };
 
   return (
-    <div className="rounded-xl border border-[#e2dbd0] bg-[#f5f0e6] overflow-hidden">
+    <div className="rounded-md border border-[#e2dbd0] bg-[#f5f0e6] overflow-hidden">
       <div className="flex flex-wrap gap-1 border-b border-[#e2dbd0] bg-[#f0ebe0] p-2">
         {TABS.map((item) => {
           const active = tab === item.id;

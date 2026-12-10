@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseJsonLoose } from "@/lib/ai/parse-json";
+import { stripMarkdownSyntax } from "@/lib/ai/sanitize-plain-text";
 import {
   ASSESSMENT_QUESTION_KINDS,
   type AssessmentGenerateRequest,
@@ -266,14 +267,24 @@ function stripOptionPrefix(text: string, label: string): string {
 function cleanRawItem(item: z.infer<typeof rawItemSchema>, slotIndex: number): RawAiItem {
   return {
     slotIndex,
-    prompt: item.prompt.trim(),
+    prompt: stripMarkdownSyntax(item.prompt, { preserveNewlines: true }),
     options: item.options.map((option) => {
       const label = normalizeLabel(option.label);
-      return { label, text: stripOptionPrefix(option.text, label), isCorrect: option.isCorrect };
+      return {
+        label,
+        text: stripOptionPrefix(stripMarkdownSyntax(option.text, { stripLeadingListMarker: true }), label),
+        isCorrect: option.isCorrect,
+      };
     }),
-    pairs: item.pairs.map((pair) => ({ left: pair.left.trim(), right: pair.right.trim() })),
-    answerKey: item.answerKey.trim(),
-    rubric: item.rubric.map((criterion) => ({ criterion: criterion.criterion.trim(), points: criterion.points })),
+    pairs: item.pairs.map((pair) => ({
+      left: stripMarkdownSyntax(pair.left, { stripLeadingListMarker: true }),
+      right: stripMarkdownSyntax(pair.right, { stripLeadingListMarker: true }),
+    })),
+    answerKey: stripMarkdownSyntax(item.answerKey, { preserveNewlines: true }),
+    rubric: item.rubric.map((criterion) => ({
+      criterion: stripMarkdownSyntax(criterion.criterion, { stripLeadingListMarker: true }),
+      points: criterion.points,
+    })),
     sourceRefs: item.sourceRefs.map((ref) => ref.trim().replace(/^\[|\]$/g, "").toUpperCase()).filter(Boolean),
   };
 }

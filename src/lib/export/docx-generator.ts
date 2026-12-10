@@ -16,12 +16,16 @@ import {
   ImageRun,
   VerticalAlign,
 } from "docx";
+import { normalizeModulAjarData } from "@/lib/ai/modul-normalize";
 import type { StructuredModulAjarData } from "@/types/modul";
 import {
   COLOR_PRIMARY_HEX,
   FONT_FAMILY,
   createCell,
   createPara,
+  noCellBorders,
+  noTableBorders,
+  noneBorder,
   tableBorders,
 } from "@/lib/export/docx-helpers";
 
@@ -50,13 +54,21 @@ function createComponentRow(
   });
 }
 
+function formatIdentifierLine(raw?: string): string {
+  const value = (raw || "").trim();
+  if (!value || value === "-") return "NIP. -";
+  if (/^(NIP|NUPTK|NIY|NIK)\b/i.test(value)) return value;
+  return `NIP. ${value}`;
+}
+
 /**
  * Generator File DOCX Resmi (Option A - Programmatic Native Engine)
  */
 export async function generateDocxModulAjar(
-  data: StructuredModulAjarData,
+  rawData: StructuredModulAjarData,
   options?: { schoolLogo?: string }
 ): Promise<Buffer> {
+  const data = normalizeModulAjarData(rawData);
   // 0. Load Header Images (Kurikulum Merdeka Banner & Custom School Logo)
   let kmBannerBuffer: Buffer | null = null;
   try {
@@ -99,6 +111,9 @@ export async function generateDocxModulAjar(
     createPara(`Nama Institusi: ${informasiUmum.namaInstitusi || "-"}`),
     createPara(`Mata Pelajaran: ${informasiUmum.mataPelajaran || "-"}`),
     createPara(`Tahun Penyusunan: ${informasiUmum.tahunPenyusunan || "2026"}`),
+    ...(informasiUmum.semester
+      ? [createPara(`Semester: ${informasiUmum.semester}`)]
+      : []),
     createPara(`Jenjang Sekolah: ${informasiUmum.jenjangSekolah || "-"}`),
     createPara(`Fase / Kelas: Fase ${informasiUmum.fase || "-"} / Kelas ${informasiUmum.kelas || "-"}`),
     createPara(`Alokasi Waktu: ${informasiUmum.alokasiWaktu || "-"}`),
@@ -226,14 +241,7 @@ export async function generateDocxModulAjar(
   // Lembar Pengesahan (Tanda Tangan 2 Kolom)
   const signTable = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
-    borders: {
-      top: { style: BorderStyle.NONE },
-      bottom: { style: BorderStyle.NONE },
-      left: { style: BorderStyle.NONE },
-      right: { style: BorderStyle.NONE },
-      insideHorizontal: { style: BorderStyle.NONE },
-      insideVertical: { style: BorderStyle.NONE },
-    },
+    borders: noTableBorders,
     rows: [
       new TableRow({
         children: [
@@ -249,11 +257,11 @@ export async function generateDocxModulAjar(
                 bold: true,
                 align: AlignmentType.CENTER,
               }),
-              createPara(`NIP. ${lembarPengesahan.kepalaSekolah.nip}`, {
+              createPara(formatIdentifierLine(lembarPengesahan.kepalaSekolah.nip), {
                 align: AlignmentType.CENTER,
               }),
             ],
-            { widthPercent: 50 }
+            { widthPercent: 50, borders: noCellBorders }
           ),
           createCell(
             [
@@ -269,11 +277,11 @@ export async function generateDocxModulAjar(
                 bold: true,
                 align: AlignmentType.CENTER,
               }),
-              createPara(`NIP. ${lembarPengesahan.guruPengajar.nip}`, {
+              createPara(formatIdentifierLine(lembarPengesahan.guruPengajar.nip), {
                 align: AlignmentType.CENTER,
               }),
             ],
-            { widthPercent: 50 }
+            { widthPercent: 50, borders: noCellBorders }
           ),
         ],
       }),
@@ -299,19 +307,20 @@ export async function generateDocxModulAjar(
             children: [
               new Table({
                 width: { size: 100, type: WidthType.PERCENTAGE },
+                borders: noTableBorders,
                 rows: [
                   new TableRow({
                     children: [
                       new TableCell({
-                        width: { size: 55, type: WidthType.PERCENTAGE },
+                        width: { size: 58, type: WidthType.PERCENTAGE },
                         verticalAlign: VerticalAlign.CENTER,
                         borders: {
-                          top: { style: BorderStyle.NONE },
-                          left: { style: BorderStyle.NONE },
-                          right: { style: BorderStyle.NONE },
-                          bottom: { style: BorderStyle.SINGLE, size: 8, color: "2A7D6E" },
+                          top: noneBorder,
+                          left: noneBorder,
+                          right: noneBorder,
+                          bottom: { style: BorderStyle.SINGLE, size: 8, color: COLOR_PRIMARY_HEX },
                         },
-                        margins: { top: 40, bottom: 60, left: 0, right: 40 },
+                        margins: { top: 40, bottom: 80, left: 0, right: 80 },
                         children: schoolLogoBuffer
                           ? [
                               new Paragraph({
@@ -321,13 +330,13 @@ export async function generateDocxModulAjar(
                                   new ImageRun({
                                     type: "png",
                                     data: schoolLogoBuffer,
-                                    transformation: { width: 40, height: 40 },
+                                    transformation: { width: 38, height: 38 },
                                   }),
                                   new TextRun({
-                                    text: `  ${informasiUmum.namaInstitusi || "Sekolah Indonesia"}`,
+                                    text: `   ${informasiUmum.namaInstitusi || "Sekolah Indonesia"}`,
                                     bold: true,
-                                    size: 17,
-                                    color: "333333",
+                                    size: 19,
+                                    color: "1A1917",
                                     font: FONT_FAMILY,
                                   }),
                                 ],
@@ -336,20 +345,26 @@ export async function generateDocxModulAjar(
                           : [
                               new Paragraph({
                                 alignment: AlignmentType.LEFT,
+                                spacing: { before: 0, after: 20 },
+                                children: [
+                                  new TextRun({
+                                    text: informasiUmum.namaInstitusi || "Sekolah Indonesia",
+                                    bold: true,
+                                    size: 19,
+                                    color: "1A1917",
+                                    font: FONT_FAMILY,
+                                  }),
+                                ],
+                              }),
+                              new Paragraph({
+                                alignment: AlignmentType.LEFT,
                                 spacing: { before: 0, after: 0 },
                                 children: [
                                   new TextRun({
-                                    text: "Template Modul Ajar",
+                                    text: "Modul Ajar Kurikulum Merdeka",
                                     italics: true,
-                                    size: 17,
-                                    color: "777777",
-                                    font: FONT_FAMILY,
-                                  }),
-                                  new TextRun({
-                                    text: ` — ${informasiUmum.namaInstitusi || "Kurikulum Merdeka"}`,
-                                    italics: true,
-                                    size: 17,
-                                    color: "444444",
+                                    size: 16,
+                                    color: "6B6862",
                                     font: FONT_FAMILY,
                                   }),
                                 ],
@@ -357,15 +372,15 @@ export async function generateDocxModulAjar(
                             ],
                       }),
                       new TableCell({
-                        width: { size: 45, type: WidthType.PERCENTAGE },
+                        width: { size: 42, type: WidthType.PERCENTAGE },
                         verticalAlign: VerticalAlign.CENTER,
                         borders: {
-                          top: { style: BorderStyle.NONE },
-                          left: { style: BorderStyle.NONE },
-                          right: { style: BorderStyle.NONE },
-                          bottom: { style: BorderStyle.SINGLE, size: 8, color: "2A7D6E" },
+                          top: noneBorder,
+                          left: noneBorder,
+                          right: noneBorder,
+                          bottom: { style: BorderStyle.SINGLE, size: 8, color: COLOR_PRIMARY_HEX },
                         },
-                        margins: { top: 40, bottom: 60, left: 40, right: 0 },
+                        margins: { top: 40, bottom: 80, left: 40, right: 0 },
                         children: [
                           new Paragraph({
                             alignment: AlignmentType.RIGHT,
@@ -409,6 +424,7 @@ export async function generateDocxModulAjar(
                 bold: true,
                 font: FONT_FAMILY,
                 size: 28, // 14pt
+                color: "1A1917",
               }),
             ],
           }),

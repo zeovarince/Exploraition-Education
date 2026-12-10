@@ -81,6 +81,12 @@ html {
   scroll-behavior: smooth;
 }
 
+@media screen {
+  html {
+    font-size: 13.5px;
+  }
+}
+
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

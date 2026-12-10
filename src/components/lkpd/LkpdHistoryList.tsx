@@ -41,7 +41,7 @@ export default function LkpdHistoryList({
 
   if (visibleItems.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-[#e2dbd0] bg-white px-6 py-8 text-center">
+      <div className="rounded-md border border-dashed border-[#e2dbd0] bg-white px-6 py-8 text-center">
         <FileText size={26} className="mx-auto mb-2 text-[#a09b93]" />
         <p className="text-[13px] font-medium text-[#1a1917]">Belum ada LKPD.</p>
       </div>
@@ -61,12 +61,12 @@ export default function LkpdHistoryList({
         return (
           <li
             key={record.id}
-            className="rounded-xl border border-[#e2dbd0] bg-white p-4 sm:p-5"
+            className="rounded-md border border-[#e2dbd0] bg-white p-4"
           >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#e6f3f0] px-2.5 py-1 text-[10px] font-semibold text-[#2a7d6e]">
+                  <span className="rounded-xs bg-[#e6f3f0] px-2 py-0.5 text-[10.5px] font-semibold text-[#2a7d6e]">
                     {jenis}
                   </span>
                   <span className="text-[11px] text-[#6b6862]">
@@ -90,7 +90,7 @@ export default function LkpdHistoryList({
                 <button
                   type="button"
                   onClick={() => onOpen(record)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#2a7d6e] px-3 text-[11px] font-medium text-white transition-colors hover:bg-[#1f6358]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-[#2a7d6e] px-2.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#1f6358] cursor-pointer"
                 >
                   <ExternalLink size={13} />
                   Buka
@@ -100,7 +100,7 @@ export default function LkpdHistoryList({
                   onClick={() => onDuplicate(record)}
                   title="Duplikat LKPD"
                   aria-label={`Duplikat ${record.title}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#e2dbd0] px-3 text-[11px] font-medium text-[#444340] transition-colors hover:bg-[#f5f0e6]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-[#e2dbd0] px-2.5 text-[11.5px] font-medium text-[#444340] transition-colors hover:bg-[#f5f0e6] cursor-pointer"
                 >
                   <Copy size={13} />
                   Duplikat
@@ -110,7 +110,7 @@ export default function LkpdHistoryList({
                   onClick={() => onDownload(record)}
                   title="Unduh dokumen Word"
                   aria-label={`Unduh ${record.title}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#e2dbd0] px-3 text-[11px] font-medium text-[#444340] transition-colors hover:bg-[#f5f0e6]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-[#e2dbd0] px-2.5 text-[11.5px] font-medium text-[#444340] transition-colors hover:bg-[#f5f0e6] cursor-pointer"
                 >
                   <Download size={13} />
                   Unduh
@@ -128,7 +128,7 @@ export default function LkpdHistoryList({
                   }}
                   title="Hapus dari riwayat"
                   aria-label={`Hapus ${record.title}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-200 px-3 text-[11px] font-medium text-red-700 transition-colors hover:bg-red-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-red-200 px-2.5 text-[11.5px] font-medium text-red-700 transition-colors hover:bg-red-50 cursor-pointer"
                 >
                   <Trash2 size={13} />
                   Hapus
